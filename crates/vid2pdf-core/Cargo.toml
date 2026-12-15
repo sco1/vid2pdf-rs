@@ -1,12 +1,13 @@
 [package]
 name = "vid2pdf-core"
-version = "0.1.0"
+version = { workspace = true }
+rust-version = { workspace = true }
+description = "Core library for extracting video frames with FFmpeg and assembling them into a PDF."
 edition = { workspace = true }
-authors = { workspace = true }
 repository = { workspace = true }
-homepage = { workspace = true }
 license = { workspace = true }
 
 [dependencies]
 anyhow = { workspace = true}
+krilla = { workspace = true }
 tempfile = { workspace = true}

@@ -1,0 +1,166 @@
+use std::{
+    fs,
+    path::Path,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+use anyhow::{Context, Result, anyhow};
+use krilla::{
+    Document,
+    geom::{Size, Transform},
+    image::Image,
+    page::PageSettings,
+};
+
+use crate::ffmpeg::{FrameFormat, Frames};
+
+/// Request smoothing from PDF viewers when frames are drawn at a scale other than 1:1.
+const INTERPOLATE: bool = true;
+
+/// PDF points per millimeter (72 points per inch, 25.4 millimeters per inch).
+const PT_PER_MM: f32 = 72.0 / 25.4;
+
+/// Width of an A4 landscape page, in points.
+const A4_LANDSCAPE_WIDTH: f32 = 297.0 * PT_PER_MM;
+
+/// Height of an A4 landscape page, in points.
+const A4_LANDSCAPE_HEIGHT: f32 = 210.0 * PT_PER_MM;
+
+/// Position and size of a frame drawn on a page, in points.
+///
+/// Coordinates are measured from the page's top-left corner, with y increasing downward.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Placement {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+}
+
+/// Scale an image to fit within the page, preserving its aspect ratio, and center it.
+///
+/// The image is scaled by whichever dimension is more constrained, so it touches two opposing page
+/// edges and leaves equal margins along the other axis. Images smaller than the page are scaled up.
+///
+/// Image dimensions are expected to be non-zero.
+fn fit_to_page(image_w: u32, image_h: u32, page_w: f32, page_h: f32) -> Placement {
+    let (image_w, image_h) = (image_w as f32, image_h as f32);
+    let scale = (page_w / image_w).min(page_h / image_h);
+
+    let width = image_w * scale;
+    let height = image_h * scale;
+
+    Placement {
+        x: (page_w - width) / 2.0,
+        y: (page_h - height) / 2.0,
+        width,
+        height,
+    }
+}
+
+/// Read a frame from disk and prepare it for embedding.
+///
+/// JPEG frames are embedded as-is; PNG frames are decoded and recompressed losslessly.
+fn load_frame(path: &Path, format: FrameFormat) -> Result<Image> {
+    let bytes =
+        fs::read(path).with_context(|| format!("failed to read frame '{}'", path.display()))?;
+    let image = match format {
+        FrameFormat::Jpeg => Image::from_jpeg(bytes.into(), INTERPOLATE),
+        FrameFormat::Png => Image::from_png(bytes.into(), INTERPOLATE),
+    };
+    image.map_err(|e| anyhow!("failed to load frame '{}': {e}", path.display()))
+}
+
+/// Result of a PDF build that did not fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// The PDF was written to the output file.
+    Written,
+    /// The build was cancelled; no file was written.
+    Cancelled,
+}
+
+/// Join extracted frames into a PDF, one frame centered on each A4 landscape page.
+///
+/// Each frame is scaled to fit its page while preserving its aspect ratio, leaving equal margins
+/// along the axis it does not fill. The PDF is assembled in memory and written to `out_file` in a
+/// single write once complete, replacing any existing file.
+///
+/// If `cancel` is provided, it is checked before each frame is added and again before the file is
+/// written; once it is set, the build stops and returns [`Outcome::Cancelled`] without writing
+/// anything.
+///
+/// If `on_progress` is provided, it is called after each page is added with the number of pages
+/// completed and the total number of frames. Serializing the finished PDF happens after the final
+/// progress call.
+///
+/// # Examples
+/// ```no_run
+/// use std::path::Path;
+///
+/// use vid2pdf_core::{ExtractOptions, FrameFormat, Outcome, build_pdf, extract_frames, resolve_ffmpeg};
+///
+/// let ffmpeg = resolve_ffmpeg(None)?;
+/// let opts = ExtractOptions { start: None, end: None, format: FrameFormat::Jpeg };
+/// let frames = extract_frames(&ffmpeg, Path::new("clip.mp4"), &opts)?;
+///
+/// let mut report = |done: usize, total: usize| println!("{done}/{total}");
+/// let outcome = build_pdf(&frames, Path::new("clip.pdf"), None, Some(&mut report))?;
+/// assert_eq!(outcome, Outcome::Written);
+/// frames.close()?;
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+///
+/// # Errors
+/// Returns an error if a frame cannot be read or decoded, if the PDF cannot be serialized, or if
+/// `out_file` cannot be written.
+pub fn build_pdf(
+    frames: &Frames,
+    out_file: &Path,
+    cancel: Option<&AtomicBool>,
+    mut on_progress: Option<&mut dyn FnMut(usize, usize)>,
+) -> Result<Outcome> {
+    let is_cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
+    let total_frames = frames.paths().len();
+    let mut out_pdf = Document::new();
+
+    for (idx, img_path) in frames.paths().iter().enumerate() {
+        if is_cancelled() {
+            return Ok(Outcome::Cancelled);
+        }
+
+        let image = load_frame(img_path, frames.format())?;
+        let (image_w, image_h) = image.size();
+        let placement = fit_to_page(image_w, image_h, A4_LANDSCAPE_WIDTH, A4_LANDSCAPE_HEIGHT);
+
+        let page_settings = PageSettings::from_wh(A4_LANDSCAPE_WIDTH, A4_LANDSCAPE_HEIGHT)
+            .context("invalid page size")?;
+        let draw_size = Size::from_wh(placement.width, placement.height)
+            .with_context(|| format!("frame '{}' has an invalid size", img_path.display()))?;
+
+        let mut page = out_pdf.start_page_with(page_settings);
+        let mut surface = page.surface();
+        surface.push_transform(&Transform::from_translate(placement.x, placement.y));
+        surface.draw_image(image, draw_size);
+        surface.pop(); // Every push must be popped before the surface is dropped, or krilla panics
+        surface.finish();
+        page.finish();
+
+        if let Some(report) = on_progress.as_mut() {
+            report(idx + 1, total_frames);
+        }
+    }
+
+    let bytes = out_pdf.finish().context("failed to serialize PDF")?;
+    if is_cancelled() {
+        return Ok(Outcome::Cancelled);
+    }
+
+    fs::write(out_file, bytes)
+        .with_context(|| format!("failed to write PDF to '{}'", out_file.display()))?;
+    Ok(Outcome::Written)
+}
+
+#[cfg(test)]
+#[path = "pdf_tests.rs"]
+mod tests;

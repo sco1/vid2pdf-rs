@@ -1,10 +1,10 @@
 [package]
 name = "vid2pdf-gui"
-version = "0.1.0"
+version = { workspace = true }
+rust-version = { workspace = true }
+description = "Desktop application to convert a video file to a PDF image series."
 edition = { workspace = true }
-authors = { workspace = true }
 repository = { workspace = true }
-homepage = { workspace = true }
 license = { workspace = true }
 
 [dependencies]

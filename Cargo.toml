@@ -3,14 +3,11 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-description = "Convert a video into a PDF series of stills."
-edition = "2024"
 version = "0.1.0"
-authors = ["sco1 <sco1.git@gmail.com>"]
-repository = "https://github.com/sco1/vid2pdf-rs"
-homepage = "https://github.com/sco1/vid2pdf-rs"
+edition = "2024"
+rust-version = "1.95"
 license = "MIT"
-readme = "README.md"
+repository = "https://github.com/sco1/vid2pdf-rs"
 
 [workspace.dependencies]
 # Shared dependencies
@@ -20,6 +17,9 @@ tempfile = "3.27"
 
 # CLI dependencies
 clap = { version = "4.6", features = ["derive"] }
+
+# Core dependencies
+krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
 
 # Local Dependencies
 vid2pdf-core = { path = "crates/vid2pdf-core" }

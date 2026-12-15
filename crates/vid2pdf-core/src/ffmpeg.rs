@@ -1,10 +1,12 @@
-use crate::temp_dir::NeighborTempDir;
+use std::{
+    env, fs, io,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
 use anyhow::{Context, Result, bail, ensure};
-use std::env;
-use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+
+use crate::temp_dir::NeighborTempDir;
 
 /// Returns true if `ffmpeg_exe` can be executed and `ffmpeg_exe --version` exits successfully
 fn runs(ffmpeg_exe: &Path) -> bool {
@@ -97,11 +99,17 @@ pub struct ExtractOptions {
 pub struct Frames {
     dir: NeighborTempDir,
     paths: Vec<PathBuf>,
+    format: FrameFormat,
 }
 
 impl Frames {
     pub fn paths(&self) -> &[PathBuf] {
         &self.paths
+    }
+
+    /// Image format the frames were extracted as.
+    pub fn format(&self) -> FrameFormat {
+        self.format
     }
 
     pub fn close(self) -> Result<()> {
@@ -152,5 +160,9 @@ pub fn extract_frames(ffmpeg_exe: &Path, source: &Path, opts: &ExtractOptions) -
         "ffmpeg did not extract any frames, please check your start/end parameters"
     );
 
-    Ok(Frames { dir: tmpdir, paths })
+    Ok(Frames {
+        dir: tmpdir,
+        paths,
+        format: opts.format,
+    })
 }

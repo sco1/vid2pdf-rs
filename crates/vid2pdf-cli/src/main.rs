@@ -1,6 +1,7 @@
+use std::path::PathBuf;
+
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
-use std::path::PathBuf;
 use vid2pdf_core::{ExtractOptions, FrameFormat, extract_frames, resolve_ffmpeg};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -19,11 +20,7 @@ impl From<CliFrameFormat> for FrameFormat {
 }
 
 #[derive(Debug, Parser)]
-#[command(
-    name = "vid2pdf",
-    version,
-    about = "Convert a video file to a PDF image series."
-)]
+#[command(name = "vid2pdf", version, about)]
 struct Cli {
     /// Source video
     source: PathBuf,
@@ -41,7 +38,7 @@ struct Cli {
     end: Option<String>,
 
     /// Intermediate frame format
-    #[arg(short = 'f', long, value_enum, default_value_t = CliFrameFormat::Png)]
+    #[arg(short = 'f', long, value_enum, default_value_t = CliFrameFormat::Jpeg)]
     frame_type: CliFrameFormat,
 
     /// ffmpeg directory override
