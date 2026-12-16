@@ -1,4 +1,5 @@
 use std::{
+    io::{self, IsTerminal, Write},
     path::PathBuf,
     process,
     sync::{
@@ -10,7 +11,8 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, ValueEnum};
 use vid2pdf_core::{
-    ExtractOptions, FrameFormat, Outcome, build_pdf, extract_frames, output_path, resolve_ffmpeg,
+    ExtractOptions, FrameFormat, LargeRequest, Outcome, SizeCheck, build_pdf, check_request,
+    extract_frames, output_path, resolve_ffmpeg,
 };
 
 /// Exit code for a forced exit on a second Ctrl+C (128 + SIGINT, by shell convention).
@@ -56,6 +58,31 @@ struct Cli {
     /// ffmpeg directory override
     #[arg(long, value_name = "PATH")]
     ffmpeg_path: Option<PathBuf>,
+
+    /// Skip the confirmation prompt for long clips
+    #[arg(short = 'y', long)]
+    yes: bool,
+}
+
+/// Ask the user to confirm a large request on the terminal.
+///
+/// Fails without prompting if stdin is not a terminal, so scripts do not block waiting for input.
+fn confirm_large_request(request: &LargeRequest) -> Result<()> {
+    ensure!(
+        io::stdin().is_terminal(),
+        "this will extract {request}; rerun with --yes to proceed"
+    );
+    eprint!("This will extract {request}. Continue? [y/N] ");
+    io::stderr().flush()?;
+
+    let mut answer = String::new();
+    io::stdin()
+        .read_line(&mut answer)
+        .context("failed to read confirmation")?;
+    match answer.trim().to_ascii_lowercase().as_str() {
+        "y" | "yes" => Ok(()),
+        _ => bail!("cancelled"),
+    }
 }
 
 /// Install a Ctrl+C handler and return the cancellation flag it sets.
@@ -81,6 +108,11 @@ fn main() -> Result<()> {
     dotenvy::dotenv().ok(); // Preserve any exisiting env var
     let cli = Cli::parse();
 
+    ensure!(
+        cli.source.is_file(),
+        "Source video does not exist: '{}'",
+        cli.source.display()
+    );
     if let Some(dir) = &cli.out_dir {
         ensure!(
             dir.is_dir(),
@@ -96,6 +128,13 @@ fn main() -> Result<()> {
         end: cli.end,
         format: cli.frame_type.into(),
     };
+
+    // Prompt before installing the Ctrl+C handler, so Ctrl+C at the prompt exits normally
+    if !cli.yes
+        && let SizeCheck::Confirm(request) = check_request(&ffmpeg, &cli.source, &opts)
+    {
+        confirm_large_request(&request)?;
+    }
 
     let cancel = install_interrupt_handler()?;
 
