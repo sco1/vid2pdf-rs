@@ -1,0 +1,71 @@
+name: lint-and-test
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v7.0.1
+      with:
+        persist-credentials: false
+
+    # .rustfmt.toml uses unstable options (group_imports, imports_granularity)
+    - name: Install nightly rustfmt
+      run: rustup toolchain install nightly --profile minimal --component rustfmt
+
+    - name: Check formatting
+      run: cargo +nightly fmt --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Install stable toolchain
+      run: rustup toolchain install stable --profile minimal --component clippy
+
+    - name: Run clippy
+      run: cargo +stable clippy --all-targets --locked
+
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        toolchain: [stable, "1.85"]
+      fail-fast: false
+
+    steps:
+    - uses: actions/checkout@v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Install ${{ matrix.toolchain }} toolchain
+      run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
+
+    - name: Run tests
+      run: cargo +${{ matrix.toolchain }} test --locked

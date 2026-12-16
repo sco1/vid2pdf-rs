@@ -20,6 +20,9 @@ fn runs(ffmpeg_exe: &Path) -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
+/// File name prefix of extracted frames, followed by the frame number.
+const FRAME_PREFIX: &str = "frame_";
+
 const FFMPEG_BIN: &str = if cfg!(windows) {
     "ffmpeg.exe"
 } else {
@@ -139,6 +142,22 @@ pub enum Extraction {
     Cancelled,
 }
 
+/// Sort frame paths by frame number.
+fn sort_frames(paths: &mut [PathBuf]) {
+    paths.sort_by_cached_key(|path| (frame_number(path), path.clone()));
+}
+
+/// Frame number of an extracted frame, e.g. `12` for `frame_00012.jpg`.
+///
+/// Returns `None` for file names that do not follow the frame naming pattern.
+fn frame_number(path: &Path) -> Option<u64> {
+    path.file_stem()?
+        .to_str()?
+        .strip_prefix(FRAME_PREFIX)?
+        .parse()
+        .ok()
+}
+
 /// Use ffmpeg to extract frames from `source` into a temporary directory beside it.
 ///
 /// Frames are written as `frame_00001.<ext>`, `frame_00002.<ext>`, ..., in the format given by
@@ -202,7 +221,7 @@ pub fn extract_frames(
         cmd.args(["-to", end]);
     }
 
-    let pattern = format!("frame_%05d.{}", opts.format.extension());
+    let pattern = format!("{FRAME_PREFIX}%05d.{}", opts.format.extension());
     cmd.arg("-i").arg(source).arg(tmpdir.path().join(pattern));
 
     let mut child = cmd
@@ -241,7 +260,7 @@ pub fn extract_frames(
         .map(|entry| entry.map(|e| e.path()))
         .collect::<io::Result<Vec<_>>>()
         .context("Failed to list extracted frames")?;
-    paths.sort();
+    sort_frames(&mut paths);
 
     ensure!(
         !paths.is_empty(),
