@@ -98,11 +98,17 @@ pub enum Outcome {
 /// ```no_run
 /// use std::path::Path;
 ///
-/// use vid2pdf_core::{ExtractOptions, FrameFormat, Outcome, build_pdf, extract_frames, resolve_ffmpeg};
+/// use vid2pdf_core::{
+///     Extraction, ExtractOptions, FrameFormat, Outcome, build_pdf, extract_frames, resolve_ffmpeg,
+/// };
 ///
 /// let ffmpeg = resolve_ffmpeg(None)?;
 /// let opts = ExtractOptions { start: None, end: None, format: FrameFormat::Jpeg };
-/// let frames = extract_frames(&ffmpeg, Path::new("clip.mp4"), &opts)?;
+/// let Extraction::Complete(frames) =
+///     extract_frames(&ffmpeg, Path::new("clip.mp4"), &opts, None, None)?
+/// else {
+///     unreachable!("extraction is only cancelled through the cancel flag");
+/// };
 ///
 /// let mut report = |done: usize, total: usize| println!("{done}/{total}");
 /// let outcome = build_pdf(&frames, Path::new("clip.pdf"), None, Some(&mut report))?;

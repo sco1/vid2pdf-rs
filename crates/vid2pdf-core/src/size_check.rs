@@ -7,103 +7,99 @@ use crate::{
 };
 
 /// Estimated frame count above which a request needs confirmation.
-const MAX_FRAMES: f64 = 3600.0;
+pub const MAX_FRAMES: f64 = 3600.0;
 
-/// Requested span above which a request needs confirmation when the frame rate is unknown.
+/// Requested span, in seconds, above which a request needs confirmation when the frame rate is
+/// unknown.
 ///
 /// Equivalent to [`MAX_FRAMES`] at 30 frames per second.
-const MAX_SPAN_SECONDS: f64 = 120.0;
+pub const MAX_SPAN_SECONDS: f64 = 120.0;
 
-/// Whether an extraction request is small enough to run without confirmation.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum SizeCheck {
-    /// The request is within the limits, or its size could not be determined.
-    Proceed,
-    /// The request exceeds the limits and should be confirmed before extracting.
-    Confirm(LargeRequest),
-}
-
-/// Size of an extraction request that exceeds the limits.
+/// Estimated size of an extraction request.
 ///
 /// Its [`Display`](fmt::Display) output describes the request for use in a confirmation prompt,
-/// e.g. `~5400 frames (3:00 at 30 fps)`, or `a 3:00 span` when the frame rate is unknown.
+/// e.g. `~5400 frames (3:00 at 30 fps)`, `a 3:00 span` when the frame rate is unknown, or `an
+/// unknown number of frames` when the span is unknown.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LargeRequest {
-    /// Length of the requested span, in seconds.
-    pub span_seconds: f64,
+pub struct RequestSize {
+    /// Length of the requested span in seconds, if it could be determined.
+    pub span_seconds: Option<f64>,
     /// Average frame rate of the source video, if known.
     pub fps: Option<f64>,
 }
 
-impl LargeRequest {
-    /// Estimated number of frames the request will extract, if the frame rate is known.
+impl RequestSize {
+    /// Estimated number of frames the request will extract, if the span and frame rate are known.
     pub fn estimated_frames(&self) -> Option<u64> {
-        self.fps.map(|fps| (self.span_seconds * fps).round() as u64)
+        Some((self.span_seconds? * self.fps?).round() as u64)
     }
-}
 
-impl fmt::Display for LargeRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let span = format_clock(self.span_seconds);
-        match (self.estimated_frames(), self.fps) {
-            (Some(frames), Some(fps)) => {
-                write!(f, "~{frames} frames ({span} at {} fps)", format_fps(fps))
-            }
-            _ => write!(f, "a {span} span"),
+    /// Whether the request is large enough that it should be confirmed before extracting.
+    ///
+    /// * If the frame rate is known, when the estimated frame count exceeds [`MAX_FRAMES`].
+    /// * Otherwise, when the span exceeds [`MAX_SPAN_SECONDS`].
+    /// * If the span is unknown, never.
+    pub fn needs_confirmation(&self) -> bool {
+        match (self.span_seconds, self.fps) {
+            (Some(span), Some(fps)) => span * fps > MAX_FRAMES,
+            (Some(span), None) => span > MAX_SPAN_SECONDS,
+            (None, _) => false,
         }
     }
 }
 
-/// Check whether extracting `source` with `opts` is large enough to need confirmation.
+impl fmt::Display for RequestSize {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match (self.span_seconds, self.fps) {
+            (Some(span), Some(fps)) => write!(
+                f,
+                "~{} frames ({} at {} fps)",
+                (span * fps).round() as u64,
+                format_clock(span),
+                format_fps(fps)
+            ),
+            (Some(span), None) => write!(f, "a {} span", format_clock(span)),
+            (None, _) => write!(f, "an unknown number of frames"),
+        }
+    }
+}
+
+/// Estimate the size of extracting `source` with `opts`.
 ///
 /// The source is probed with ffprobe, which should be located alongside `ffmpeg_exe`, for its
 /// duration and frame rate. The requested span runs from the start time (default `0`) to the end
 /// time, or to the video's duration if no end time is given; an end time past the duration is
 /// capped to it.
 ///
-/// * If the frame rate is known, the request needs confirmation when the estimated frame count
-///   exceeds 3600.
-/// * Otherwise, it needs confirmation when the span exceeds 120 seconds.
-/// * If the span cannot be determined, e.g. a timestamp cannot be parsed, or there is no end time
-///   and ffprobe is unavailable, the request proceeds without confirmation.
+/// The span is unknown if a timestamp cannot be parsed, or if there is no end time and ffprobe is
+/// unavailable.
 ///
 /// # Examples
 /// ```no_run
 /// use std::path::Path;
 ///
-/// use vid2pdf_core::{ExtractOptions, FrameFormat, SizeCheck, check_request, resolve_ffmpeg};
+/// use vid2pdf_core::{ExtractOptions, FrameFormat, estimate_request, resolve_ffmpeg};
 ///
 /// let ffmpeg = resolve_ffmpeg(None)?;
 /// let opts = ExtractOptions { start: None, end: Some("2:30".into()), format: FrameFormat::Jpeg };
 ///
-/// if let SizeCheck::Confirm(request) = check_request(&ffmpeg, Path::new("clip.mp4"), &opts) {
-///     println!("This will extract {request}");
+/// let size = estimate_request(&ffmpeg, Path::new("clip.mp4"), &opts);
+/// if size.needs_confirmation() {
+///     println!("This will extract {size}");
 /// }
 /// # Ok::<(), anyhow::Error>(())
 /// ```
-pub fn check_request(ffmpeg_exe: &Path, source: &Path, opts: &ExtractOptions) -> SizeCheck {
+pub fn estimate_request(ffmpeg_exe: &Path, source: &Path, opts: &ExtractOptions) -> RequestSize {
     let info = probe_video(ffmpeg_exe, source);
-    assess(opts.start.as_deref(), opts.end.as_deref(), info)
+    request_size(opts.start.as_deref(), opts.end.as_deref(), info)
 }
 
-/// Decide whether a request needs confirmation from its timestamps and probed video properties.
-fn assess(start: Option<&str>, end: Option<&str>, info: Option<VideoInfo>) -> SizeCheck {
+/// Combine requested timestamps with probed video properties into a [`RequestSize`].
+fn request_size(start: Option<&str>, end: Option<&str>, info: Option<VideoInfo>) -> RequestSize {
     let duration = info.and_then(|i| i.duration);
-    let fps = info.and_then(|i| i.fps);
-
-    let Some(span_seconds) = requested_span(start, end, duration) else {
-        return SizeCheck::Proceed;
-    };
-
-    let too_large = match fps {
-        Some(fps) => span_seconds * fps > MAX_FRAMES,
-        None => span_seconds > MAX_SPAN_SECONDS,
-    };
-
-    if too_large {
-        SizeCheck::Confirm(LargeRequest { span_seconds, fps })
-    } else {
-        SizeCheck::Proceed
+    RequestSize {
+        span_seconds: requested_span(start, end, duration),
+        fps: info.and_then(|i| i.fps),
     }
 }
 

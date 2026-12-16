@@ -11,9 +11,13 @@ use std::{
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, ValueEnum};
 use vid2pdf_core::{
-    ExtractOptions, FrameFormat, LargeRequest, Outcome, SizeCheck, build_pdf, check_request,
-    extract_frames, output_path, resolve_ffmpeg,
+    ExtractOptions, Extraction, FrameFormat, Outcome, RequestSize, estimate_request, output_path,
+    resolve_ffmpeg,
 };
+
+use crate::progress::{build_pdf_with_progress, extract_with_progress};
+
+mod progress;
 
 /// Exit code for a forced exit on a second Ctrl+C (128 + SIGINT, by shell convention).
 const FORCED_EXIT_CODE: i32 = 130;
@@ -67,7 +71,7 @@ struct Cli {
 /// Ask the user to confirm a large request on the terminal.
 ///
 /// Fails without prompting if stdin is not a terminal, so scripts do not block waiting for input.
-fn confirm_large_request(request: &LargeRequest) -> Result<()> {
+fn confirm_large_request(request: &RequestSize) -> Result<()> {
     ensure!(
         io::stdin().is_terminal(),
         "this will extract {request}; rerun with --yes to proceed"
@@ -130,25 +134,27 @@ fn main() -> Result<()> {
     };
 
     // Prompt before installing the Ctrl+C handler, so Ctrl+C at the prompt exits normally
-    if !cli.yes
-        && let SizeCheck::Confirm(request) = check_request(&ffmpeg, &cli.source, &opts)
-    {
-        confirm_large_request(&request)?;
+    let size = estimate_request(&ffmpeg, &cli.source, &opts);
+    if !cli.yes && size.needs_confirmation() {
+        confirm_large_request(&size)?;
     }
 
     let cancel = install_interrupt_handler()?;
 
-    // Ctrl+C also reaches ffmpeg, which then exits with an error; report that as a cancellation
-    let frames = match extract_frames(&ffmpeg, &cli.source, &opts) {
-        Ok(frames) => frames,
-        Err(_) if cancel.load(Ordering::Relaxed) => bail!("cancelled during frame extraction"),
-        Err(e) => return Err(e),
+    let extraction = extract_with_progress(
+        &ffmpeg,
+        &cli.source,
+        &opts,
+        size.estimated_frames(),
+        &cancel,
+    )?;
+    let frames = match extraction {
+        Extraction::Complete(frames) => frames,
+        Extraction::Cancelled => bail!("cancelled during frame extraction"),
     };
     println!("Extracted {} frames", frames.paths().len());
 
-    let mut report = |done: usize, total: usize| eprint!("\rBuilding PDF: {done}/{total}");
-    let outcome = build_pdf(&frames, &out_file, Some(&cancel), Some(&mut report))?;
-    eprintln!();
+    let outcome = build_pdf_with_progress(&frames, &out_file, &cancel)?;
 
     frames.close()?;
     match outcome {
