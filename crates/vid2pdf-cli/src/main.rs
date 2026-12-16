@@ -1,8 +1,20 @@
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    process,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
-use anyhow::Result;
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, ValueEnum};
-use vid2pdf_core::{ExtractOptions, FrameFormat, extract_frames, resolve_ffmpeg};
+use vid2pdf_core::{
+    ExtractOptions, FrameFormat, Outcome, build_pdf, extract_frames, output_path, resolve_ffmpeg,
+};
+
+/// Exit code for a forced exit on a second Ctrl+C (128 + SIGINT, by shell convention).
+const FORCED_EXIT_CODE: i32 = 130;
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliFrameFormat {
@@ -46,9 +58,37 @@ struct Cli {
     ffmpeg_path: Option<PathBuf>,
 }
 
+/// Install a Ctrl+C handler and return the cancellation flag it sets.
+///
+/// The first Ctrl+C requests cancellation so in-progress work can stop and clean up its temporary
+/// frames; a second Ctrl+C exits immediately.
+fn install_interrupt_handler() -> Result<Arc<AtomicBool>> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&cancel);
+
+    ctrlc::set_handler(move || {
+        if flag.swap(true, Ordering::Relaxed) {
+            process::exit(FORCED_EXIT_CODE);
+        }
+        eprintln!("\nCancelling, press Ctrl+C again to exit immediately");
+    })
+    .context("failed to install Ctrl+C handler")?;
+
+    Ok(cancel)
+}
+
 fn main() -> Result<()> {
     dotenvy::dotenv().ok(); // Preserve any exisiting env var
     let cli = Cli::parse();
+
+    if let Some(dir) = &cli.out_dir {
+        ensure!(
+            dir.is_dir(),
+            "output directory does not exist: '{}'",
+            dir.display()
+        );
+    }
+    let out_file = output_path(&cli.source, cli.out_dir.as_deref())?;
 
     let ffmpeg = resolve_ffmpeg(cli.ffmpeg_path.as_deref())?;
     let opts = ExtractOptions {
@@ -57,9 +97,25 @@ fn main() -> Result<()> {
         format: cli.frame_type.into(),
     };
 
-    let frames = extract_frames(&ffmpeg, &cli.source, &opts)?;
+    let cancel = install_interrupt_handler()?;
+
+    // Ctrl+C also reaches ffmpeg, which then exits with an error; report that as a cancellation
+    let frames = match extract_frames(&ffmpeg, &cli.source, &opts) {
+        Ok(frames) => frames,
+        Err(_) if cancel.load(Ordering::Relaxed) => bail!("cancelled during frame extraction"),
+        Err(e) => return Err(e),
+    };
     println!("Extracted {} frames", frames.paths().len());
 
-    // TODO: PDF Generation
-    frames.close()
+    let mut report = |done: usize, total: usize| eprint!("\rBuilding PDF: {done}/{total}");
+    let outcome = build_pdf(&frames, &out_file, Some(&cancel), Some(&mut report))?;
+    eprintln!();
+
+    frames.close()?;
+    match outcome {
+        Outcome::Written => println!("Wrote '{}'", out_file.display()),
+        Outcome::Cancelled => bail!("cancelled during PDF generation"),
+    }
+
+    Ok(())
 }

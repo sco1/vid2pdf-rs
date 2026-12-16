@@ -115,6 +115,16 @@ impl Frames {
     pub fn close(self) -> Result<()> {
         self.dir.close()
     }
+
+    /// Assemble frames from existing parts, for tests that need frames without running ffmpeg.
+    #[cfg(test)]
+    pub(crate) fn from_parts(
+        dir: NeighborTempDir,
+        paths: Vec<PathBuf>,
+        format: FrameFormat,
+    ) -> Self {
+        Self { dir, paths, format }
+    }
 }
 
 pub fn extract_frames(ffmpeg_exe: &Path, source: &Path, opts: &ExtractOptions) -> Result<Frames> {

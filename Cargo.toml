@@ -17,9 +17,13 @@ tempfile = "3.27"
 
 # CLI dependencies
 clap = { version = "4.6", features = ["derive"] }
+ctrlc = "3.5"
 
 # Core dependencies
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
+
+# Dev dependencies
+lopdf = { version = "0.48", default-features = false }
 
 # Local Dependencies
 vid2pdf-core = { path = "crates/vid2pdf-core" }

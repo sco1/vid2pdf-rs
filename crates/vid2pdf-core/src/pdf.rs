@@ -1,6 +1,6 @@
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
 };
 
@@ -159,6 +159,38 @@ pub fn build_pdf(
     fs::write(out_file, bytes)
         .with_context(|| format!("failed to write PDF to '{}'", out_file.display()))?;
     Ok(Outcome::Written)
+}
+
+/// Build the default PDF path for a source video: `<dir>/<source stem>.pdf`.
+///
+/// `dir` is `out_dir` if provided, otherwise the directory containing `source`. Only the final
+/// extension is replaced, so `my.talk.mp4` becomes `my.talk.pdf`. The filesystem is not accessed;
+/// callers are responsible for checking that the directory exists.
+///
+/// # Examples
+/// ```
+/// use std::path::Path;
+///
+/// use vid2pdf_core::output_path;
+///
+/// let source = Path::new("videos/clip.mp4");
+/// assert_eq!(output_path(source, None)?, Path::new("videos/clip.pdf"));
+/// assert_eq!(output_path(source, Some(Path::new("out")))?, Path::new("out/clip.pdf"));
+/// # Ok::<(), anyhow::Error>(())
+/// ```
+///
+/// # Errors
+/// Returns an error if `source` has no file name to derive the PDF name from, e.g. `..`.
+pub fn output_path(source: &Path, out_dir: Option<&Path>) -> Result<PathBuf> {
+    let stem = source
+        .file_stem()
+        .with_context(|| format!("cannot derive a PDF name from '{}'", source.display()))?;
+    let dir = out_dir.or_else(|| source.parent()).unwrap_or(Path::new(""));
+
+    // Append rather than use `with_extension`, which would replace the last dot-segment of the stem
+    let mut file_name = stem.to_os_string();
+    file_name.push(".pdf");
+    Ok(dir.join(file_name))
 }
 
 #[cfg(test)]
