@@ -53,7 +53,7 @@ pub(crate) fn extract_with_progress(
     let extraction = extract_frames(ffmpeg, source, opts, Some(cancel), Some(&mut report));
 
     bar.finish_and_clear();
-    extraction
+    Ok(extraction?)
 }
 
 /// Build the PDF, displaying progress on stderr.
@@ -82,5 +82,5 @@ pub(crate) fn build_pdf_with_progress(
     let outcome = build_pdf(frames, out_file, Some(cancel), Some(&mut report));
 
     bar.finish_and_clear();
-    outcome
+    Ok(outcome?)
 }

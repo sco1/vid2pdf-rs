@@ -84,7 +84,10 @@ fn load_frame_missing_file_errors() {
     let path = dir.path().join("missing.jpg");
 
     let err = load_frame(&path, FrameFormat::Jpeg).unwrap_err();
-    assert!(err.to_string().contains("failed to read frame"), "{err:#}");
+    assert!(
+        matches!(&err, Error::FrameRead { path: p, .. } if *p == path),
+        "{err:?}"
+    );
 }
 
 #[test]
@@ -95,7 +98,10 @@ fn load_frame_invalid_image_errors() {
 
     for format in [FrameFormat::Png, FrameFormat::Jpeg] {
         let err = load_frame(&path, format).unwrap_err();
-        assert!(err.to_string().contains("failed to load frame"), "{err:#}");
+        assert!(
+            matches!(&err, Error::FrameDecode { path: p, .. } if *p == path),
+            "{err:?}"
+        );
     }
 }
 
@@ -127,10 +133,11 @@ fn output_path_uses_out_dir_override() {
 fn output_path_without_file_name_errors() {
     let err = output_path(Path::new(".."), None).unwrap_err();
     assert!(
-        err.to_string().contains("cannot derive a PDF name"),
-        "{err:#}"
+        matches!(&err, Error::NoFileName(p) if p == Path::new("..")),
+        "{err:?}"
     );
 }
+
 /// Build `count` frames in a temporary directory inside `work_dir` by copying the fixture frame.
 fn fixture_frames(work_dir: &Path, format: FrameFormat, count: usize) -> Frames {
     let ext = format.extension();
@@ -242,5 +249,8 @@ fn build_pdf_missing_output_directory_errors() {
 
     let err = build_pdf(&frames, &out_file, None, None).unwrap_err();
 
-    assert!(err.to_string().contains("failed to write PDF"), "{err:#}");
+    assert!(
+        matches!(&err, Error::PdfWrite { path, .. } if *path == out_file),
+        "{err:?}"
+    );
 }

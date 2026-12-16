@@ -4,7 +4,6 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use anyhow::{Context, Result, anyhow};
 use krilla::{
     Document,
     geom::{Size, Transform},
@@ -12,7 +11,10 @@ use krilla::{
     page::PageSettings,
 };
 
-use crate::ffmpeg::{FrameFormat, Frames};
+use crate::{
+    error::{Error, Result},
+    ffmpeg::{FrameFormat, Frames},
+};
 
 /// Request smoothing from PDF viewers when frames are drawn at a scale other than 1:1.
 const INTERPOLATE: bool = true;
@@ -62,13 +64,18 @@ fn fit_to_page(image_w: u32, image_h: u32, page_w: f32, page_h: f32) -> Placemen
 ///
 /// JPEG frames are embedded as-is; PNG frames are decoded and recompressed losslessly.
 fn load_frame(path: &Path, format: FrameFormat) -> Result<Image> {
-    let bytes =
-        fs::read(path).with_context(|| format!("failed to read frame '{}'", path.display()))?;
+    let bytes = fs::read(path).map_err(|source| Error::FrameRead {
+        path: path.to_path_buf(),
+        source,
+    })?;
     let image = match format {
         FrameFormat::Jpeg => Image::from_jpeg(bytes.into(), INTERPOLATE),
         FrameFormat::Png => Image::from_png(bytes.into(), INTERPOLATE),
     };
-    image.map_err(|e| anyhow!("failed to load frame '{}': {e}", path.display()))
+    image.map_err(|reason| Error::FrameDecode {
+        path: path.to_path_buf(),
+        reason,
+    })
 }
 
 /// Result of a PDF build that did not fail.
@@ -114,7 +121,7 @@ pub enum Outcome {
 /// let outcome = build_pdf(&frames, Path::new("clip.pdf"), None, Some(&mut report))?;
 /// assert_eq!(outcome, Outcome::Written);
 /// frames.close()?;
-/// # Ok::<(), anyhow::Error>(())
+/// # Ok::<(), vid2pdf_core::Error>(())
 /// ```
 ///
 /// # Errors
@@ -140,9 +147,12 @@ pub fn build_pdf(
         let placement = fit_to_page(image_w, image_h, A4_LANDSCAPE_WIDTH, A4_LANDSCAPE_HEIGHT);
 
         let page_settings = PageSettings::from_wh(A4_LANDSCAPE_WIDTH, A4_LANDSCAPE_HEIGHT)
-            .context("invalid page size")?;
-        let draw_size = Size::from_wh(placement.width, placement.height)
-            .with_context(|| format!("frame '{}' has an invalid size", img_path.display()))?;
+            .expect("A4 page dimensions are positive constants");
+        let draw_size =
+            Size::from_wh(placement.width, placement.height).ok_or_else(|| Error::FrameDecode {
+                path: img_path.clone(),
+                reason: format!("invalid image size {image_w}x{image_h}"),
+            })?;
 
         let mut page = out_pdf.start_page_with(page_settings);
         let mut surface = page.surface();
@@ -157,13 +167,17 @@ pub fn build_pdf(
         }
     }
 
-    let bytes = out_pdf.finish().context("failed to serialize PDF")?;
+    let bytes = out_pdf
+        .finish()
+        .map_err(|e| Error::PdfSerialize(Box::new(e)))?;
     if is_cancelled() {
         return Ok(Outcome::Cancelled);
     }
 
-    fs::write(out_file, bytes)
-        .with_context(|| format!("failed to write PDF to '{}'", out_file.display()))?;
+    fs::write(out_file, bytes).map_err(|source| Error::PdfWrite {
+        path: out_file.to_path_buf(),
+        source,
+    })?;
     Ok(Outcome::Written)
 }
 
@@ -182,7 +196,7 @@ pub fn build_pdf(
 /// let source = Path::new("videos/clip.mp4");
 /// assert_eq!(output_path(source, None)?, Path::new("videos/clip.pdf"));
 /// assert_eq!(output_path(source, Some(Path::new("out")))?, Path::new("out/clip.pdf"));
-/// # Ok::<(), anyhow::Error>(())
+/// # Ok::<(), vid2pdf_core::Error>(())
 /// ```
 ///
 /// # Errors
@@ -190,7 +204,7 @@ pub fn build_pdf(
 pub fn output_path(source: &Path, out_dir: Option<&Path>) -> Result<PathBuf> {
     let stem = source
         .file_stem()
-        .with_context(|| format!("cannot derive a PDF name from '{}'", source.display()))?;
+        .ok_or_else(|| Error::NoFileName(source.to_path_buf()))?;
     let dir = out_dir.or_else(|| source.parent()).unwrap_or(Path::new(""));
 
     // Append rather than use `with_extension`, which would replace the last dot-segment of the stem

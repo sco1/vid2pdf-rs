@@ -87,7 +87,7 @@ impl fmt::Display for RequestSize {
 /// if size.needs_confirmation() {
 ///     println!("This will extract {size}");
 /// }
-/// # Ok::<(), anyhow::Error>(())
+/// # Ok::<(), vid2pdf_core::Error>(())
 /// ```
 pub fn estimate_request(ffmpeg_exe: &Path, source: &Path, opts: &ExtractOptions) -> RequestSize {
     let info = probe_video(ffmpeg_exe, source);

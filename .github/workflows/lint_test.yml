@@ -50,13 +50,32 @@ jobs:
     - name: Run clippy
       run: cargo +stable clippy --all-targets --locked
 
+  docs:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+    - uses: actions/checkout@v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Install stable toolchain
+      run: rustup toolchain install stable --profile minimal
+
+    # Check only the core crate, so we don't have to do the aroundfuckery of fixing the CLI help text
+    - name: Build docs
+      run: cargo +stable doc --no-deps --locked --package vid2pdf-core
+      env:
+        RUSTDOCFLAGS: "-D warnings"
+
   test:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     strategy:
       matrix:
-        toolchain: [stable, "1.85"]
+        toolchain: [stable, "1.95"]
       fail-fast: false
 
     steps:

@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use anyhow::{Context, Result};
 use tempfile::{Builder, TempDir};
+
+use crate::error::{Error, Result};
 
 const PREFIX: &str = "vid2pdf-";
 
@@ -30,11 +31,10 @@ impl NeighborTempDir {
         let dir = Builder::new()
             .prefix(PREFIX)
             .tempdir_in(parent)
-            .with_context(|| {
-                format!(
-                    "Failed to create temporary directory in '{}'",
-                    parent.display()
-                )
+            .map_err(|source| Error::TempDir {
+                action: "create",
+                path: parent.to_path_buf(),
+                source,
             })?;
 
         Ok(Self(dir))
@@ -47,8 +47,10 @@ impl NeighborTempDir {
     /// Delete the temporary directory, reporting an error if encountered.
     pub(crate) fn close(self) -> Result<()> {
         let path = self.path().to_path_buf();
-        self.0
-            .close()
-            .with_context(|| format!("Failed to remove temporary directory '{}'", path.display()))
+        self.0.close().map_err(|source| Error::TempDir {
+            action: "remove",
+            path,
+            source,
+        })
     }
 }

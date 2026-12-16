@@ -8,11 +8,11 @@ use std::{
     },
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use clap::{Parser, ValueEnum};
 use vid2pdf_core::{
-    ExtractOptions, Extraction, FrameFormat, Outcome, RequestSize, estimate_request, output_path,
-    resolve_ffmpeg,
+    Error as CoreError, ExtractOptions, Extraction, FrameFormat, Outcome, RequestSize,
+    estimate_request, output_path, resolve_ffmpeg,
 };
 
 use crate::progress::{build_pdf_with_progress, extract_with_progress};
@@ -37,6 +37,15 @@ impl From<CliFrameFormat> for FrameFormat {
     }
 }
 
+impl From<FrameFormat> for CliFrameFormat {
+    fn from(f: FrameFormat) -> Self {
+        match f {
+            FrameFormat::Png => CliFrameFormat::Png,
+            FrameFormat::Jpeg => CliFrameFormat::Jpeg,
+        }
+    }
+}
+
 #[derive(Debug, Parser)]
 #[command(name = "vid2pdf", version, about)]
 struct Cli {
@@ -56,7 +65,7 @@ struct Cli {
     end: Option<String>,
 
     /// Intermediate frame format
-    #[arg(short = 'f', long, value_enum, default_value_t = CliFrameFormat::Jpeg)]
+    #[arg(short = 'f', long, value_enum, default_value_t = FrameFormat::default().into())]
     frame_type: CliFrameFormat,
 
     /// ffmpeg directory override
@@ -89,6 +98,20 @@ fn confirm_large_request(request: &RequestSize) -> Result<()> {
     }
 }
 
+/// Append ffmpeg's error output to a [`CoreError::NoFramesExtracted`] error.
+///
+/// Core omits ffmpeg's output from this error's message because it is often verbose, but it is the
+/// only clue when no frames were written for a reason other than the start and end times, e.g. an
+/// invalid timestamp or a source that is not a video. Other errors are returned unchanged.
+fn with_ffmpeg_output(err: anyhow::Error) -> anyhow::Error {
+    match err.downcast_ref::<CoreError>() {
+        Some(CoreError::NoFramesExtracted { stderr }) if !stderr.is_empty() => {
+            anyhow!("{err}\n\nffmpeg output:\n{stderr}")
+        }
+        _ => err,
+    }
+}
+
 /// Install a Ctrl+C handler and return the cancellation flag it sets.
 ///
 /// The first Ctrl+C requests cancellation so in-progress work can stop and clean up its temporary
@@ -114,7 +137,7 @@ fn main() -> Result<()> {
 
     ensure!(
         cli.source.is_file(),
-        "Source video does not exist: '{}'",
+        "source video does not exist: '{}'",
         cli.source.display()
     );
     if let Some(dir) = &cli.out_dir {
@@ -147,7 +170,8 @@ fn main() -> Result<()> {
         &opts,
         size.estimated_frames(),
         &cancel,
-    )?;
+    )
+    .map_err(with_ffmpeg_output)?;
     let frames = match extraction {
         Extraction::Complete(frames) => frames,
         Extraction::Cancelled => bail!("cancelled during frame extraction"),

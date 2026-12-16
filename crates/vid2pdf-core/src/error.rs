@@ -1,0 +1,137 @@
+use std::{fmt, io, path::PathBuf, process::ExitStatus};
+
+/// Result type for fallible operations in this crate.
+pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// Errors produced while locating ffmpeg, extracting frames, or building a PDF.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// A configured ffmpeg directory does not contain a working ffmpeg.
+    #[error("could not run ffmpeg at '{path}' (from {origin})")]
+    FfmpegNotRunnable {
+        /// The ffmpeg executable that was tried.
+        path: PathBuf,
+        /// Where the ffmpeg directory was configured.
+        origin: FfmpegOrigin,
+    },
+
+    /// No ffmpeg directory was configured and ffmpeg is not on the system `PATH`.
+    #[error(
+        "could not find ffmpeg on the system PATH, and no ffmpeg directory or FFMPEG_PATH \
+        environment variable was provided"
+    )]
+    FfmpegNotFound,
+
+    /// The source video does not exist or is not a file.
+    #[error("source video does not exist: '{0}'")]
+    SourceNotFound(PathBuf),
+
+    /// ffmpeg could not be started.
+    #[error("failed to launch ffmpeg at '{path}'")]
+    FfmpegLaunch {
+        /// The ffmpeg executable that was launched.
+        path: PathBuf,
+        /// The underlying error.
+        source: io::Error,
+    },
+
+    /// ffmpeg exited unsuccessfully.
+    #[error("ffmpeg exited with {status}:\n{stderr}")]
+    FfmpegFailed {
+        /// ffmpeg's exit status.
+        status: ExitStatus,
+        /// ffmpeg's error output.
+        stderr: String,
+    },
+
+    /// ffmpeg wrote no frames, e.g. because the start time is past the end of the video.
+    ///
+    /// Reported whether or not ffmpeg exited successfully, since ffmpeg may treat an empty output
+    /// as an error. ffmpeg's error output is kept but not included in the message, as it is often
+    /// verbose for this case.
+    #[error("ffmpeg did not extract any frames, please check the start and end times")]
+    NoFramesExtracted {
+        /// ffmpeg's error output, which may be empty.
+        stderr: String,
+    },
+
+    /// A temporary frame directory could not be created or removed.
+    #[error("failed to {action} temporary directory in '{path}'")]
+    TempDir {
+        /// What was being done: `create` or `remove`.
+        action: &'static str,
+        /// The directory involved.
+        path: PathBuf,
+        /// The underlying error.
+        source: io::Error,
+    },
+
+    /// An extracted frame could not be read from disk.
+    #[error("failed to read frame '{path}'")]
+    FrameRead {
+        /// The frame that could not be read.
+        path: PathBuf,
+        /// The underlying error.
+        source: io::Error,
+    },
+
+    /// An extracted frame could not be decoded as an image.
+    #[error("failed to decode frame '{path}': {reason}")]
+    FrameDecode {
+        /// The frame that could not be decoded.
+        path: PathBuf,
+        /// Why decoding failed.
+        reason: String,
+    },
+
+    /// The assembled PDF could not be serialized.
+    #[error("failed to serialize PDF")]
+    PdfSerialize(#[source] Box<dyn std::error::Error + Send + Sync>),
+
+    /// The PDF could not be written to its output file.
+    #[error("failed to write PDF to '{path}'")]
+    PdfWrite {
+        /// The output file.
+        path: PathBuf,
+        /// The underlying error.
+        source: io::Error,
+    },
+
+    /// A PDF name could not be derived from the source path, e.g. `..`.
+    #[error("cannot derive a PDF name from '{0}'")]
+    NoFileName(PathBuf),
+
+    /// An I/O error while communicating with ffmpeg or reading its output directory.
+    #[error("{context}")]
+    Io {
+        /// What was being done.
+        context: &'static str,
+        /// The underlying error.
+        source: io::Error,
+    },
+}
+
+/// Where a configured ffmpeg directory came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FfmpegOrigin {
+    /// Passed directly by the caller, e.g. from a CLI option or GUI setting.
+    Configured,
+    /// Read from the `FFMPEG_PATH` environment variable.
+    EnvVar,
+}
+
+impl fmt::Display for FfmpegOrigin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FfmpegOrigin::Configured => f.write_str("configured ffmpeg directory"),
+            FfmpegOrigin::EnvVar => f.write_str("FFMPEG_PATH"),
+        }
+    }
+}
+
+impl Error {
+    /// Wrap an I/O error with a description of what was being done.
+    pub(crate) fn io(context: &'static str) -> impl FnOnce(io::Error) -> Self {
+        move |source| Error::Io { context, source }
+    }
+}

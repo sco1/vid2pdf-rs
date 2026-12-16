@@ -7,9 +7,10 @@ use std::{
     thread,
 };
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
-
-use crate::temp_dir::NeighborTempDir;
+use crate::{
+    error::{Error, FfmpegOrigin, Result},
+    temp_dir::NeighborTempDir,
+};
 
 /// Returns true if `ffmpeg_exe` can be executed and `ffmpeg_exe --version` exits successfully
 fn runs(ffmpeg_exe: &Path) -> bool {
@@ -39,11 +40,13 @@ const FFMPEG_BIN: &str = if cfg!(windows) {
 /// NOTE: `base_dir` and `FFMPEG_PATH` are assumed to be specified as ffmpeg's base directory, where
 /// the binary is located at `<path>/bin/ffmpeg(.exe)`
 pub fn resolve_ffmpeg(base_dir: Option<&Path>) -> Result<PathBuf> {
-    let configured_path = base_dir.map(|dir| ("USER", dir.to_path_buf())).or_else(|| {
-        env::var_os("FFMPEG_PATH")
-            .filter(|v| !v.is_empty())
-            .map(|v| ("ENV", PathBuf::from(v)))
-    });
+    let configured_path = base_dir
+        .map(|dir| (FfmpegOrigin::Configured, dir.to_path_buf()))
+        .or_else(|| {
+            env::var_os("FFMPEG_PATH")
+                .filter(|v| !v.is_empty())
+                .map(|v| (FfmpegOrigin::EnvVar, PathBuf::from(v)))
+        });
 
     match configured_path {
         // Try user spec or env var
@@ -52,10 +55,10 @@ pub fn resolve_ffmpeg(base_dir: Option<&Path>) -> Result<PathBuf> {
             if runs(&ffmpeg_bin) {
                 Ok(ffmpeg_bin)
             } else {
-                bail!(
-                    "could not run ffmpeg at '{}' (from {origin})",
-                    ffmpeg_bin.display()
-                )
+                Err(Error::FfmpegNotRunnable {
+                    path: ffmpeg_bin,
+                    origin,
+                })
             }
         }
         // Fallthrough to system PATH
@@ -64,10 +67,7 @@ pub fn resolve_ffmpeg(base_dir: Option<&Path>) -> Result<PathBuf> {
             if runs(&ffmpeg_bin) {
                 Ok(ffmpeg_bin)
             } else {
-                bail!(
-                    "Could not implicitly resolve ffmpeg; ffmpeg was not found on the system PATH \
-                    and no FFMPEG_PATH env var was found"
-                )
+                Err(Error::FfmpegNotFound)
             }
         }
     }
@@ -78,9 +78,12 @@ pub fn resolve_ffmpeg(base_dir: Option<&Path>) -> Result<PathBuf> {
 /// Available options:
 ///   * PNG - Retain video resolution, typically higher run time & resulting PDF file size
 ///   * JPEG - Lossy video frame compression, typically lower run time & resulting PDF file size
-#[derive(Debug, Clone, Copy)]
+///
+/// Defaults to JPEG.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum FrameFormat {
     Png,
+    #[default]
     Jpeg,
 }
 
@@ -94,7 +97,7 @@ impl FrameFormat {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExtractOptions {
     pub start: Option<String>,
     pub end: Option<String>,
@@ -188,7 +191,7 @@ fn frame_number(path: &Path) -> Option<u64> {
 ///     println!("Extracted {} frames", frames.paths().len());
 ///     frames.close()?;
 /// }
-/// # Ok::<(), anyhow::Error>(())
+/// # Ok::<(), vid2pdf_core::Error>(())
 /// ```
 ///
 /// # Errors
@@ -203,11 +206,9 @@ pub fn extract_frames(
 ) -> Result<Extraction> {
     let is_cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
 
-    ensure!(
-        source.is_file(),
-        "Source video does not exist: '{}'",
-        source.display()
-    );
+    if !source.is_file() {
+        return Err(Error::SourceNotFound(source.to_path_buf()));
+    }
 
     let tmpdir = NeighborTempDir::create_beside(source)?;
 
@@ -229,13 +230,13 @@ pub fn extract_frames(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .with_context(|| format!("failed to launch ffmpeg at '{}'", ffmpeg_exe.display()))?;
+        .map_err(|source| Error::FfmpegLaunch {
+            path: ffmpeg_exe.to_path_buf(),
+            source,
+        })?;
 
     // Drain stderr concurrently so ffmpeg cannot block on a full pipe while stdout is being read
-    let stderr = child
-        .stderr
-        .take()
-        .context("ffmpeg stderr was not captured")?;
+    let stderr = child.stderr.take().ok_or_else(missing_pipe("stderr"))?;
     let stderr_reader = thread::spawn(move || read_lossy(stderr));
 
     let progress = follow_progress(&mut child, &is_cancelled, &mut on_progress);
@@ -243,29 +244,31 @@ pub fn extract_frames(
         // Stop ffmpeg before the temporary directory is removed; it may already have exited
         let _ = child.kill();
     }
-    let status = child.wait().context("failed to wait for ffmpeg")?;
-    let stderr = stderr_reader
-        .join()
-        .map_err(|_| anyhow!("ffmpeg stderr reader panicked"))?;
+    let status = child
+        .wait()
+        .map_err(Error::io("failed to wait for ffmpeg"))?;
+    // The reader only collects bytes, so a panic there is not expected; drop the text if it does
+    let stderr = stderr_reader.join().unwrap_or_default();
     progress?;
 
     if is_cancelled() {
         return Ok(Extraction::Cancelled);
     }
-    if !status.success() {
-        bail!("ffmpeg exited with {status}:\n{}", stderr.trim());
-    }
 
-    let mut paths = fs::read_dir(tmpdir.path())?
-        .map(|entry| entry.map(|e| e.path()))
-        .collect::<io::Result<Vec<_>>>()
-        .context("Failed to list extracted frames")?;
+    let mut paths: Vec<PathBuf> = fs::read_dir(tmpdir.path())
+        .and_then(|entries| entries.map(|entry| entry.map(|e| e.path())).collect())
+        .map_err(Error::io("failed to list extracted frames"))?;
     sort_frames(&mut paths);
 
-    ensure!(
-        !paths.is_empty(),
-        "ffmpeg did not extract any frames, please check your start/end parameters"
-    );
+    // An empty output is reported as such even if ffmpeg failed, since ffmpeg exits with an error
+    // when, e.g., the start time is past the end of the video
+    let stderr = stderr.trim().to_owned();
+    if paths.is_empty() {
+        return Err(Error::NoFramesExtracted { stderr });
+    }
+    if !status.success() {
+        return Err(Error::FfmpegFailed { status, stderr });
+    }
 
     Ok(Extraction::Complete(Frames {
         dir: tmpdir,
@@ -281,16 +284,13 @@ fn follow_progress(
     is_cancelled: &dyn Fn() -> bool,
     on_progress: &mut Option<&mut dyn FnMut(u64)>,
 ) -> Result<()> {
-    let stdout = child
-        .stdout
-        .take()
-        .context("ffmpeg stdout was not captured")?;
+    let stdout = child.stdout.take().ok_or_else(missing_pipe("stdout"))?;
 
     for line in BufReader::new(stdout).lines() {
         if is_cancelled() {
             break;
         }
-        let line = line.context("failed to read ffmpeg progress")?;
+        let line = line.map_err(Error::io("failed to read ffmpeg progress"))?;
         if let (Some(report), Some(frames)) = (on_progress.as_mut(), parse_progress_frame(&line)) {
             report(frames);
         }
@@ -301,6 +301,17 @@ fn follow_progress(
 /// Parse the running frame count from a line of ffmpeg's `-progress` output, e.g. `frame=90`.
 fn parse_progress_frame(line: &str) -> Option<u64> {
     line.trim().strip_prefix("frame=")?.parse().ok()
+}
+
+/// Error for a child process pipe that was not captured, despite being configured as piped.
+fn missing_pipe(stream: &'static str) -> impl FnOnce() -> Error {
+    move || Error::Io {
+        context: "failed to capture ffmpeg output",
+        source: io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            format!("ffmpeg {stream} was not piped"),
+        ),
+    }
 }
 
 /// Read a stream to the end, replacing invalid UTF-8; read errors end the text early.
