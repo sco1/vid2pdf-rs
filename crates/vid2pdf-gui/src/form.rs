@@ -5,6 +5,8 @@ use vid2pdf_core::{
     ExtractOptions, FrameFormat, RequestSize, VideoInfo, output_path, parse_timestamp, probe_video,
 };
 
+use crate::job::JobRequest;
+
 /// Video file extensions offered by the browse dialog.
 const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "3gp",
@@ -56,13 +58,37 @@ impl ConversionForm {
         }
     }
 
+    /// A conversion request for the current input, or `None` if the input is incomplete or invalid.
+    fn request(&self, ffmpeg: &Path) -> Option<JobRequest> {
+        let source = self.source.as_ref()?;
+        if self.time_error().is_some() {
+            return None;
+        }
+        let options = self.options();
+
+        Some(JobRequest {
+            ffmpeg: ffmpeg.to_path_buf(),
+            source: source.clone(),
+            out_file: output_path(source, None).ok()?,
+            estimated_frames: RequestSize::new(&options, self.info).estimated_frames(),
+            options,
+        })
+    }
+
+    /// The size of the current request, as estimated from the probed video.
+    pub fn request_size(&self) -> RequestSize {
+        RequestSize::new(&self.options(), self.info)
+    }
+
     /// The first problem with the requested times, if any.
     fn time_error(&self) -> Option<&'static str> {
         time_error(&self.start, &self.end)
     }
 
     /// Show the form; `ffmpeg` is the working ffmpeg, if one was found.
-    pub fn ui(&mut self, ui: &mut egui::Ui, ffmpeg: Option<&Path>) {
+    ///
+    /// Returns a request when Generate PDF is clicked.
+    pub fn ui(&mut self, ui: &mut egui::Ui, ffmpeg: Option<&Path>) -> Option<JobRequest> {
         self.source_section(ui, ffmpeg);
         ui.add_space(8.0);
         self.times_section(ui);
@@ -81,18 +107,24 @@ impl ConversionForm {
                 .response
                 .on_hover_text("JPEG is smaller and faster; PNG is lossless");
 
-            let ready = ffmpeg.is_some() && self.source.is_some() && self.time_error().is_none();
-            ui.add_enabled(ready, egui::Button::new("Generate PDF"));
-        });
+            let request = ffmpeg.and_then(|ffmpeg| self.request(ffmpeg));
+            let clicked = ui
+                .add_enabled(request.is_some(), egui::Button::new("Generate PDF"))
+                .clicked();
+            request.filter(|_| clicked)
+        })
+        .inner
     }
 
     /// The drop zone: shows the chosen video, accepts a dropped file, or browses when clicked.
     fn source_section(&mut self, ui: &mut egui::Ui, ffmpeg: Option<&Path>) {
+        // Files dropped while the form is disabled, e.g. during a conversion, are ignored
+        let enabled = ui.is_enabled();
         let dropped = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
-        if let Some(path) = dropped {
+        if let Some(path) = dropped.filter(|_| enabled) {
             self.set_source(path, ffmpeg);
         }
-        let file_hovering = ui.input(|i| !i.raw.hovered_files.is_empty());
+        let file_hovering = enabled && ui.input(|i| !i.raw.hovered_files.is_empty());
 
         let size = egui::vec2(ui.available_width(), 110.0);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
@@ -159,7 +191,7 @@ impl ConversionForm {
         };
 
         if self.time_error().is_none() {
-            let size = RequestSize::new(&self.options(), self.info);
+            let size = self.request_size();
             let text = format!("Extracts {size}");
             if size.needs_confirmation() {
                 ui.colored_label(

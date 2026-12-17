@@ -7,6 +7,7 @@ use crate::app::App;
 
 mod app;
 mod form;
+mod job;
 mod settings;
 
 /// Name used for the window title and the settings folder.
