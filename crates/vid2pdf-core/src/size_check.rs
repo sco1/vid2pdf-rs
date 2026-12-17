@@ -29,6 +29,41 @@ pub struct RequestSize {
 }
 
 impl RequestSize {
+    /// Size a request from video properties that have already been probed.
+    ///
+    /// The requested span runs from the start time (default `0`) to the end time, or to the
+    /// video's duration if no end time is given; an end time past the duration is capped to it.
+    /// The span is unknown if a time cannot be parsed by [`parse_timestamp`], or if there is no end
+    /// time and the duration is unknown.
+    ///
+    /// Unlike [`estimate_request`], this does not run ffprobe, so it suits recomputing the size as
+    /// the requested times change, from a [`VideoInfo`] probed once with [`probe_video`].
+    ///
+    /// [`probe_video`]: crate::probe_video
+    ///
+    /// # Examples
+    /// ```no_run
+    /// use std::path::Path;
+    ///
+    /// use vid2pdf_core::{ExtractOptions, RequestSize, probe_video, resolve_ffmpeg};
+    ///
+    /// let ffmpeg = resolve_ffmpeg(None)?;
+    /// let info = probe_video(&ffmpeg, Path::new("clip.mp4"));
+    ///
+    /// for end in ["0:30", "5:00"] {
+    ///     let opts = ExtractOptions { end: Some(end.into()), ..Default::default() };
+    ///     println!("Up to {end}: {}", RequestSize::new(&opts, info));
+    /// }
+    /// # Ok::<(), vid2pdf_core::Error>(())
+    /// ```
+    pub fn new(opts: &ExtractOptions, info: Option<VideoInfo>) -> Self {
+        let duration = info.and_then(|i| i.duration);
+        Self {
+            span_seconds: requested_span(opts.start.as_deref(), opts.end.as_deref(), duration),
+            fps: info.and_then(|i| i.fps),
+        }
+    }
+
     /// Estimated number of frames the request will extract, if the span and frame rate are known.
     pub fn estimated_frames(&self) -> Option<u64> {
         Some((self.span_seconds? * self.fps?).round() as u64)
@@ -67,12 +102,11 @@ impl fmt::Display for RequestSize {
 /// Estimate the size of extracting `source` with `opts`.
 ///
 /// The source is probed with ffprobe, which should be located alongside `ffmpeg_exe`, for its
-/// duration and frame rate. The requested span runs from the start time (default `0`) to the end
-/// time, or to the video's duration if no end time is given; an end time past the duration is
-/// capped to it.
+/// duration and frame rate, and sized as described for [`RequestSize::new`]. Without ffprobe, the
+/// frame rate is unknown, as is the span if there is no end time.
 ///
-/// The span is unknown if a timestamp cannot be parsed, or if there is no end time and ffprobe is
-/// unavailable.
+/// To size several requests for the same video, probe it once with
+/// [`probe_video`](crate::probe_video) and use [`RequestSize::new`] instead.
 ///
 /// # Examples
 /// ```no_run
@@ -90,17 +124,7 @@ impl fmt::Display for RequestSize {
 /// # Ok::<(), vid2pdf_core::Error>(())
 /// ```
 pub fn estimate_request(ffmpeg_exe: &Path, source: &Path, opts: &ExtractOptions) -> RequestSize {
-    let info = probe_video(ffmpeg_exe, source);
-    request_size(opts.start.as_deref(), opts.end.as_deref(), info)
-}
-
-/// Combine requested timestamps with probed video properties into a [`RequestSize`].
-fn request_size(start: Option<&str>, end: Option<&str>, info: Option<VideoInfo>) -> RequestSize {
-    let duration = info.and_then(|i| i.duration);
-    RequestSize {
-        span_seconds: requested_span(start, end, duration),
-        fps: info.and_then(|i| i.fps),
-    }
+    RequestSize::new(opts, probe_video(ffmpeg_exe, source))
 }
 
 /// Length of the requested span in seconds, or `None` if it cannot be determined.

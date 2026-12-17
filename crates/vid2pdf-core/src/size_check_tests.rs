@@ -4,6 +4,16 @@ fn probed(duration: Option<f64>, fps: Option<f64>) -> Option<VideoInfo> {
     Some(VideoInfo { duration, fps })
 }
 
+/// Size a request for the given start and end times.
+fn request_size(start: Option<&str>, end: Option<&str>, info: Option<VideoInfo>) -> RequestSize {
+    let opts = ExtractOptions {
+        start: start.map(Into::into),
+        end: end.map(Into::into),
+        ..Default::default()
+    };
+    RequestSize::new(&opts, info)
+}
+
 fn size(span_seconds: Option<f64>, fps: Option<f64>) -> RequestSize {
     RequestSize { span_seconds, fps }
 }
