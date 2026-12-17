@@ -1,4 +1,6 @@
-use std::{path::Path, process::Command};
+use std::path::Path;
+
+use crate::process::command;
 
 const FFPROBE_BIN: &str = if cfg!(windows) {
     "ffprobe.exe"
@@ -23,7 +25,7 @@ pub(crate) struct VideoInfo {
 /// Returns `None` if ffprobe cannot be run or exits unsuccessfully.
 pub(crate) fn probe_video(ffmpeg_exe: &Path, source: &Path) -> Option<VideoInfo> {
     let ffprobe = ffmpeg_exe.with_file_name(FFPROBE_BIN);
-    let output = Command::new(ffprobe)
+    let output = command(ffprobe)
         .args(["-v", "error", "-select_streams", "v:0"])
         .args(["-show_entries", "stream=avg_frame_rate:format=duration"])
         .args(["-of", "default=noprint_wrappers=1"])

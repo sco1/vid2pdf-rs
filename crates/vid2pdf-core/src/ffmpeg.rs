@@ -2,19 +2,20 @@ use std::{
     env, fs,
     io::{self, BufRead, BufReader, Read},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     thread,
 };
 
 use crate::{
     error::{Error, FfmpegOrigin, Result},
+    process::command,
     temp_dir::NeighborTempDir,
 };
 
 /// Returns true if `ffmpeg_exe` can be executed and `ffmpeg_exe --version` exits successfully
 fn runs(ffmpeg_exe: &Path) -> bool {
-    Command::new(ffmpeg_exe)
+    command(ffmpeg_exe)
         .arg("-hide_banner")
         .arg("-version")
         .output()
@@ -212,7 +213,7 @@ pub fn extract_frames(
 
     let tmpdir = NeighborTempDir::create_beside(source)?;
 
-    let mut cmd = Command::new(ffmpeg_exe);
+    let mut cmd = command(ffmpeg_exe);
     cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
     cmd.args(["-progress", "pipe:1"]);
     if let Some(start) = &opts.start {

@@ -1151,6 +1151,7 @@ dependencies = [
  "lopdf",
  "tempfile",
  "thiserror",
+ "windows-sys",
 ]
 
 [[package]]

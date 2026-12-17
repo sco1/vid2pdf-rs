@@ -2,6 +2,7 @@ mod error;
 mod ffmpeg;
 mod pdf;
 mod probe;
+mod process;
 mod size_check;
 mod temp_dir;
 mod timestamp;
