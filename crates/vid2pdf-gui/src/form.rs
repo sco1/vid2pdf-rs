@@ -1,0 +1,233 @@
+use std::path::{Path, PathBuf};
+
+use eframe::egui;
+use vid2pdf_core::{
+    ExtractOptions, FrameFormat, RequestSize, VideoInfo, output_path, parse_timestamp, probe_video,
+};
+
+/// Video file extensions offered by the browse dialog.
+const VIDEO_EXTENSIONS: &[&str] = &[
+    "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "3gp",
+];
+
+/// Shown when a time is not in a supported form.
+const TIME_FORMAT_ERROR: &str = "Use [HH:]MM:SS[.m] or seconds";
+
+/// Explains the accepted time forms.
+const TIME_HELP: &str = "Times are [HH:]MM:SS[.m…] or a number of seconds, e.g. 1:05.5 or 65.5.\n\
+    Leave Start blank to begin at the start of the video, and End blank to run to its end.\n\
+    End is a position in the video, not a length.";
+
+/// The conversion request being edited: source video, time span and frame format.
+#[derive(Default)]
+pub struct ConversionForm {
+    /// Chosen source video.
+    source: Option<PathBuf>,
+    /// Properties of `source`, if it could be probed.
+    info: Option<VideoInfo>,
+    /// Start time, as typed.
+    start: String,
+    /// End time, as typed.
+    end: String,
+    /// Format of the intermediate frames.
+    format: FrameFormat,
+}
+
+impl ConversionForm {
+    /// Choose a source video, probing it with the ffprobe beside `ffmpeg` if one is available.
+    fn set_source(&mut self, source: PathBuf, ffmpeg: Option<&Path>) {
+        self.info = ffmpeg.and_then(|ffmpeg| probe_video(ffmpeg, &source));
+        self.source = Some(source);
+    }
+
+    /// Probe the current source again, e.g. after ffmpeg's location changes.
+    pub fn reprobe(&mut self, ffmpeg: Option<&Path>) {
+        if let Some(source) = self.source.take() {
+            self.set_source(source, ffmpeg);
+        }
+    }
+
+    /// Extraction options for the current input; times are passed as typed, or `None` if blank.
+    fn options(&self) -> ExtractOptions {
+        ExtractOptions {
+            start: non_blank(&self.start),
+            end: non_blank(&self.end),
+            format: self.format,
+        }
+    }
+
+    /// The first problem with the requested times, if any.
+    fn time_error(&self) -> Option<&'static str> {
+        time_error(&self.start, &self.end)
+    }
+
+    /// Show the form; `ffmpeg` is the working ffmpeg, if one was found.
+    pub fn ui(&mut self, ui: &mut egui::Ui, ffmpeg: Option<&Path>) {
+        self.source_section(ui, ffmpeg);
+        ui.add_space(8.0);
+        self.times_section(ui);
+        ui.add_space(8.0);
+        self.summary_section(ui);
+        ui.add_space(8.0);
+
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_label("Frame type")
+                .selected_text(format_name(self.format))
+                .show_ui(ui, |ui| {
+                    for format in [FrameFormat::Jpeg, FrameFormat::Png] {
+                        ui.selectable_value(&mut self.format, format, format_name(format));
+                    }
+                })
+                .response
+                .on_hover_text("JPEG is smaller and faster; PNG is lossless");
+
+            let ready = ffmpeg.is_some() && self.source.is_some() && self.time_error().is_none();
+            ui.add_enabled(ready, egui::Button::new("Generate PDF"));
+        });
+    }
+
+    /// The drop zone: shows the chosen video, accepts a dropped file, or browses when clicked.
+    fn source_section(&mut self, ui: &mut egui::Ui, ffmpeg: Option<&Path>) {
+        let dropped = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
+        if let Some(path) = dropped {
+            self.set_source(path, ffmpeg);
+        }
+        let file_hovering = ui.input(|i| !i.raw.hovered_files.is_empty());
+
+        let size = egui::vec2(ui.available_width(), 110.0);
+        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+
+        let visuals = ui.visuals();
+        let highlighted = file_hovering || response.hovered();
+        let stroke = if highlighted {
+            egui::Stroke::new(2.0, visuals.selection.stroke.color)
+        } else {
+            egui::Stroke::new(1.5, visuals.widgets.inactive.fg_stroke.color)
+        };
+        let painter = ui.painter();
+        painter.rect_stroke(rect, 6.0, stroke, egui::StrokeKind::Inside);
+
+        let text = match (&self.source, file_hovering) {
+            (_, true) => "Drop to use this video".to_owned(),
+            (Some(source), false) => source.display().to_string(),
+            (None, false) => "Drop source video here, or click to browse".to_owned(),
+        };
+        let font = egui::FontId::proportional(14.0);
+        let galley = painter.layout(text, font, visuals.text_color(), rect.width() - 24.0);
+        let pos = rect.center() - galley.size() / 2.0;
+        painter.galley(pos, galley, visuals.text_color());
+
+        if response.clicked()
+            && let Some(path) = pick_video(self.source.as_deref())
+        {
+            self.set_source(path, ffmpeg);
+        }
+    }
+
+    /// Start and end fields, with a help tooltip and validation message.
+    fn times_section(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let width = ((ui.available_width() - 40.0) / 2.0).max(80.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut self.start)
+                    .hint_text("Start (blank for start)")
+                    .desired_width(width),
+            );
+            ui.add(
+                egui::TextEdit::singleline(&mut self.end)
+                    .hint_text("End (blank for end)")
+                    .desired_width(width),
+            );
+            ui.label("?").on_hover_text(TIME_HELP);
+        });
+
+        if let Some(error) = self.time_error() {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+    }
+
+    /// The video's length, the size of the request, and where the PDF will be written.
+    fn summary_section(&self, ui: &mut egui::Ui) {
+        let Some(source) = &self.source else {
+            return;
+        };
+
+        match self.info.and_then(|i| i.duration) {
+            Some(seconds) => ui.label(format!("Length: {}", format_duration(seconds))),
+            None => ui.label("Length: unknown (ffprobe unavailable or not a video)"),
+        };
+
+        if self.time_error().is_none() {
+            let size = RequestSize::new(&self.options(), self.info);
+            let text = format!("Extracts {size}");
+            if size.needs_confirmation() {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!("{text} (large request)"),
+                );
+            } else {
+                ui.label(text);
+            }
+        }
+
+        if let Ok(pdf) = output_path(source, None) {
+            ui.label(format!("Writes {}", pdf.display()));
+        }
+    }
+}
+
+/// The first problem with a pair of typed times, if any; blank times are valid.
+fn time_error(start: &str, end: &str) -> Option<&'static str> {
+    let parse = |text: &str| match non_blank(text) {
+        None => Ok(None),
+        Some(text) => parse_timestamp(&text).map(Some).ok_or(TIME_FORMAT_ERROR),
+    };
+
+    match (parse(start), parse(end)) {
+        (Err(error), _) | (_, Err(error)) => Some(error),
+        (Ok(Some(start)), Ok(Some(end))) if end <= start => Some("End must be after Start"),
+        _ => None,
+    }
+}
+
+/// `text` trimmed, or `None` if it is blank.
+fn non_blank(text: &str) -> Option<String> {
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// Display name of a frame format.
+fn format_name(format: FrameFormat) -> &'static str {
+    match format {
+        FrameFormat::Jpeg => "JPEG",
+        FrameFormat::Png => "PNG",
+    }
+}
+
+/// Format seconds as `M:SS`, or `H:MM:SS` from one hour, rounding to the nearest second.
+fn format_duration(seconds: f64) -> String {
+    let total = seconds.round() as u64;
+    let (hours, minutes, seconds) = (total / 3600, (total / 60) % 60, total % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// Ask the user for a source video, starting in the current video's folder if there is one.
+fn pick_video(current: Option<&Path>) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new()
+        .set_title("Choose source video")
+        .add_filter("Video", VIDEO_EXTENSIONS)
+        .add_filter("All files", &["*"]);
+    if let Some(dir) = current.and_then(Path::parent) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.pick_file()
+}
+
+#[cfg(test)]
+#[path = "form_tests.rs"]
+mod tests;

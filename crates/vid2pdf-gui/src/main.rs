@@ -1,6 +1,32 @@
-fn main() {
-    println!(
-        "vid2pdf GUI placeholder; core version: {}",
-        vid2pdf_core::version()
-    );
+// Release builds have no console window on Windows; debug builds keep one for diagnostics
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use eframe::egui;
+
+use crate::app::App;
+
+mod app;
+mod form;
+mod settings;
+
+/// Name used for the window title and the settings folder.
+const APP_NAME: &str = "vid2pdf";
+
+fn main() -> eframe::Result {
+    let icon =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon/app_icon.png"))
+            .expect("bundled app icon is a valid PNG");
+
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(APP_NAME)
+            .with_app_id(APP_NAME)
+            .with_icon(icon)
+            .with_drag_and_drop(true)
+            .with_inner_size([600.0, 460.0])
+            .with_min_inner_size([480.0, 400.0]),
+        ..Default::default()
+    };
+
+    eframe::run_native(APP_NAME, options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }

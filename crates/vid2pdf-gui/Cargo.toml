@@ -7,5 +7,12 @@ edition = { workspace = true }
 repository = { workspace = true }
 license = { workspace = true }
 
+[[bin]]
+name = "vid2pdf-gui"
+path = "src/main.rs"
+
 [dependencies]
-vid2pdf-core = { workspace = true}
+eframe = { workspace = true }
+rfd = { workspace = true }
+serde = { workspace = true }
+vid2pdf-core = { workspace = true }
