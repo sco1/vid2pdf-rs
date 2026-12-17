@@ -13,5 +13,6 @@ fn public_types_are_thread_safe() {
     assert_send::<Frames>();
     assert_send::<Outcome>();
     assert_send::<RequestSize>();
+    assert_send::<VideoInfo>();
     assert_send_sync::<Error>();
 }

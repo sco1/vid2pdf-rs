@@ -8,22 +8,43 @@ const FFPROBE_BIN: &str = if cfg!(windows) {
     "ffprobe"
 };
 
-/// Video properties reported by ffprobe; each is `None` if ffprobe could not determine it.
+/// Video properties reported by ffprobe.
+///
+/// A property can be `None` if ffprobe could not determine it, e.g. a file that's not actually a
+/// video stream.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct VideoInfo {
+#[non_exhaustive]
+pub struct VideoInfo {
     /// Container duration, in seconds.
-    pub(crate) duration: Option<f64>,
+    pub duration: Option<f64>,
     /// Average frame rate of the first video stream, in frames per second.
-    pub(crate) fps: Option<f64>,
+    pub fps: Option<f64>,
 }
 
-/// Probe `source` using the ffprobe located alongside `ffmpeg_exe`.
+/// Probe `source` for its duration and frame rate using ffprobe.
 ///
-/// ffprobe ships with ffmpeg, so it is expected in the same directory; if `ffmpeg_exe` is a bare
-/// name resolved from the system `PATH`, ffprobe is looked up on the `PATH` as well.
+/// ffprobe ships with ffmpeg, so it is expected in the same directory as `ffmpeg_exe`. A bare name
+/// is assumed to be a `PATH` entry, and ffprobe will be looked up on the system `PATH` as well.
 ///
-/// Returns `None` if ffprobe cannot be run or exits unsuccessfully.
-pub(crate) fn probe_video(ffmpeg_exe: &Path, source: &Path) -> Option<VideoInfo> {
+/// This blocks while ffprobe runs, which should be brief as only the file's headers are read.
+///
+/// Returns `None` if ffprobe cannot be run or exits unsuccessfully, e.g. because it is missing or
+/// `source` is not a media file.
+///
+/// # Examples
+/// ```no_run
+/// use std::path::Path;
+///
+/// use vid2pdf_core::{probe_video, resolve_ffmpeg};
+///
+/// let ffmpeg = resolve_ffmpeg(None)?;
+/// match probe_video(&ffmpeg, Path::new("clip.mp4")).and_then(|info| info.duration) {
+///     Some(seconds) => println!("{seconds:.1} s long"),
+///     None => println!("unknown length"),
+/// }
+/// # Ok::<(), vid2pdf_core::Error>(())
+/// ```
+pub fn probe_video(ffmpeg_exe: &Path, source: &Path) -> Option<VideoInfo> {
     let ffprobe = ffmpeg_exe.with_file_name(FFPROBE_BIN);
     let output = command(ffprobe)
         .args(["-v", "error", "-select_streams", "v:0"])

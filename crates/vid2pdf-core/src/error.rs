@@ -6,18 +6,19 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 /// Errors produced while locating ffmpeg, extracting frames, or building a PDF.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// A configured ffmpeg directory does not contain a working ffmpeg.
-    #[error("could not run ffmpeg at '{path}' (from {origin})")]
+    /// A configured ffmpeg location does not provide a working ffmpeg.
+    #[error("no working ffmpeg found at '{path}' (from {origin})")]
     FfmpegNotRunnable {
-        /// The ffmpeg executable that was tried.
+        /// The ffmpeg executable that failed to run, or the configured location if it contains no
+        /// ffmpeg executable.
         path: PathBuf,
-        /// Where the ffmpeg directory was configured.
+        /// Where the ffmpeg location was configured.
         origin: FfmpegOrigin,
     },
 
-    /// No ffmpeg directory was configured and ffmpeg is not on the system `PATH`.
+    /// No ffmpeg location was configured and no working ffmpeg is on the system `PATH`.
     #[error(
-        "could not find ffmpeg on the system PATH, and no ffmpeg directory or FFMPEG_PATH \
+        "could not find ffmpeg on the system PATH, and no ffmpeg location or FFMPEG_PATH \
         environment variable was provided"
     )]
     FfmpegNotFound,
@@ -111,7 +112,7 @@ pub enum Error {
     },
 }
 
-/// Where a configured ffmpeg directory came from.
+/// Where a configured ffmpeg location came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FfmpegOrigin {
     /// Passed directly by the caller, e.g. from a CLI option or GUI setting.
@@ -123,7 +124,7 @@ pub enum FfmpegOrigin {
 impl fmt::Display for FfmpegOrigin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FfmpegOrigin::Configured => f.write_str("configured ffmpeg directory"),
+            FfmpegOrigin::Configured => f.write_str("configured ffmpeg location"),
             FfmpegOrigin::EnvVar => f.write_str("FFMPEG_PATH"),
         }
     }

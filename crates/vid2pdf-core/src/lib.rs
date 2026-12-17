@@ -52,7 +52,9 @@ mod timestamp;
 pub use error::{Error, FfmpegOrigin, Result};
 pub use ffmpeg::{ExtractOptions, Extraction, FrameFormat, Frames, extract_frames, resolve_ffmpeg};
 pub use pdf::{Outcome, build_pdf, output_path};
+pub use probe::{VideoInfo, probe_video};
 pub use size_check::{MAX_FRAMES, MAX_SPAN_SECONDS, RequestSize, estimate_request};
+pub use timestamp::parse_timestamp;
 
 /// Library version declared in `Cargo.toml`.
 pub fn version() -> &'static str {

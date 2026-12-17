@@ -68,7 +68,7 @@ struct Cli {
     #[arg(short = 'f', long, value_enum, default_value_t = FrameFormat::default().into())]
     frame_type: CliFrameFormat,
 
-    /// ffmpeg directory override
+    /// ffmpeg location: the executable, its directory, or ffmpeg's base directory
     #[arg(long, value_name = "PATH")]
     ffmpeg_path: Option<PathBuf>,
 

@@ -1,12 +1,28 @@
-/// Parse an ffmpeg-style timestamp into seconds.
+/// Parse a timestamp into seconds, accepting a subset of ffmpeg's time duration syntax.
 ///
-/// Supports the two forms documented by the CLI:
+/// Two forms are supported:
 ///   * `[HH:]MM:SS[.m...]`, where minutes and seconds must be below 60 and hours are unbounded
 ///   * `S+[.m...]`, a plain number of seconds
 ///
 /// Returns `None` for anything else, including ffmpeg forms outside this subset such as negative
 /// values or unit suffixes (`500ms`). Surrounding whitespace is ignored.
-pub(crate) fn parse_timestamp(text: &str) -> Option<f64> {
+///
+/// [`ExtractOptions`](crate::ExtractOptions) passes its times to ffmpeg as written, so a time this
+/// rejects may still be accepted by ffmpeg; use this to restrict input to the forms that
+/// [`estimate_request`](crate::estimate_request) can size.
+///
+/// # Examples
+/// ```
+/// use vid2pdf_core::parse_timestamp;
+///
+/// assert_eq!(parse_timestamp("1:05.5"), Some(65.5));
+/// assert_eq!(parse_timestamp("01:00:05"), Some(3605.0));
+/// assert_eq!(parse_timestamp("65.5"), Some(65.5));
+///
+/// assert_eq!(parse_timestamp("1:75"), None);
+/// assert_eq!(parse_timestamp("500ms"), None);
+/// ```
+pub fn parse_timestamp(text: &str) -> Option<f64> {
     let parts: Vec<&str> = text.trim().split(':').collect();
 
     match parts.as_slice() {
