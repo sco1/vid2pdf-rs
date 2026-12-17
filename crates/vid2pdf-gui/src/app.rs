@@ -183,10 +183,10 @@ impl App {
     }
 
     /// Change the configured ffmpeg location and locate ffmpeg again.
-    fn set_ffmpeg_location(&mut self, location: Option<PathBuf>) {
+    fn set_ffmpeg_location(&mut self, location: Option<PathBuf>, ctx: &egui::Context) {
         self.settings.ffmpeg_location = location;
         self.ffmpeg = FfmpegStatus::resolve(&self.settings);
-        self.form.reprobe(self.ffmpeg.path());
+        self.form.reprobe(self.ffmpeg.path(), ctx);
     }
 
     /// Show where ffmpeg was found, with controls to choose or reset its location.
@@ -206,7 +206,7 @@ impl App {
             if ui.button("Locate…").clicked()
                 && let Some(path) = pick_ffmpeg()
             {
-                self.set_ffmpeg_location(Some(path));
+                self.set_ffmpeg_location(Some(path), ui.ctx());
             }
 
             if self.settings.ffmpeg_location.is_some()
@@ -215,7 +215,7 @@ impl App {
                     .on_hover_text("Forget the chosen location and search FFMPEG_PATH and PATH")
                     .clicked()
             {
-                self.set_ffmpeg_location(None);
+                self.set_ffmpeg_location(None, ui.ctx());
             }
         });
     }

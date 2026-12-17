@@ -50,3 +50,37 @@ fn durations_format_as_clock_time() {
     assert_eq!(format_duration(3605.0), "1:00:05");
     assert_eq!(format_duration(0.0), "0:00");
 }
+
+/// A form with a source video whose probe is still running, and the sender that finishes it.
+fn form_probing() -> (ConversionForm, mpsc::Sender<Option<VideoInfo>>) {
+    let (sender, receiver) = mpsc::channel();
+    let form = ConversionForm {
+        source: Some("clip.mp4".into()),
+        probe: Some(receiver),
+        ..Default::default()
+    };
+    (form, sender)
+}
+
+#[test]
+fn no_request_while_probing() {
+    let (mut form, sender) = form_probing();
+    assert!(form.request(Path::new("ffmpeg")).is_none());
+
+    form.poll_probe();
+    assert!(form.probe.is_some(), "probe still running");
+
+    sender.send(None).unwrap();
+    form.poll_probe();
+    assert!(form.probe.is_none());
+    assert!(form.request(Path::new("ffmpeg")).is_some());
+}
+
+#[test]
+fn probe_that_stops_without_result_leaves_video_unprobed() {
+    let (mut form, sender) = form_probing();
+    drop(sender);
+    form.poll_probe();
+    assert!(form.probe.is_none());
+    assert_eq!(form.info, None);
+}

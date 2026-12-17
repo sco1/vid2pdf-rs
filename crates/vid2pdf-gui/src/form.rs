@@ -1,4 +1,8 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver, TryRecvError},
+    thread,
+};
 
 use eframe::egui;
 use vid2pdf_core::{
@@ -27,6 +31,8 @@ pub struct ConversionForm {
     source: Option<PathBuf>,
     /// Properties of `source`, if it could be probed.
     info: Option<VideoInfo>,
+    /// Probe of `source` still running in the background, delivering its result here.
+    probe: Option<Receiver<Option<VideoInfo>>>,
     /// Start time, as typed.
     start: String,
     /// End time, as typed.
@@ -36,16 +42,35 @@ pub struct ConversionForm {
 }
 
 impl ConversionForm {
-    /// Choose a source video, probing it with the ffprobe beside `ffmpeg` if one is available.
-    fn set_source(&mut self, source: PathBuf, ffmpeg: Option<&Path>) {
-        self.info = ffmpeg.and_then(|ffmpeg| probe_video(ffmpeg, &source));
+    /// Choose a source video, probing it in the background with the ffprobe beside `ffmpeg`.
+    ///
+    /// A probe still running for a previous video is abandoned; its result is never used.
+    fn set_source(&mut self, source: PathBuf, ffmpeg: Option<&Path>, ctx: &egui::Context) {
+        self.info = None;
+        self.probe = ffmpeg.map(|ffmpeg| start_probe(ffmpeg, &source, ctx));
         self.source = Some(source);
     }
 
     /// Probe the current source again, e.g. after ffmpeg's location changes.
-    pub fn reprobe(&mut self, ffmpeg: Option<&Path>) {
+    pub fn reprobe(&mut self, ffmpeg: Option<&Path>, ctx: &egui::Context) {
         if let Some(source) = self.source.take() {
-            self.set_source(source, ffmpeg);
+            self.set_source(source, ffmpeg, ctx);
+        }
+    }
+
+    /// Take the background probe's result, if it has finished.
+    fn poll_probe(&mut self) {
+        let Some(receiver) = &self.probe else {
+            return;
+        };
+        match receiver.try_recv() {
+            Ok(info) => {
+                self.info = info;
+                self.probe = None;
+            }
+            Err(TryRecvError::Empty) => {}
+            // The probe thread panicked; treat the video as unprobed
+            Err(TryRecvError::Disconnected) => self.probe = None,
         }
     }
 
@@ -61,7 +86,8 @@ impl ConversionForm {
     /// A conversion request for the current input, or `None` if the input is incomplete or invalid.
     fn request(&self, ffmpeg: &Path) -> Option<JobRequest> {
         let source = self.source.as_ref()?;
-        if self.time_error().is_some() {
+        // The size, and so whether to confirm, is unknown until probing finishes
+        if self.probe.is_some() || self.time_error().is_some() {
             return None;
         }
         let options = self.options();
@@ -89,6 +115,7 @@ impl ConversionForm {
     ///
     /// Returns a request when Generate PDF is clicked.
     pub fn ui(&mut self, ui: &mut egui::Ui, ffmpeg: Option<&Path>) -> Option<JobRequest> {
+        self.poll_probe();
         self.source_section(ui, ffmpeg);
         ui.add_space(8.0);
         self.times_section(ui);
@@ -122,7 +149,7 @@ impl ConversionForm {
         let enabled = ui.is_enabled();
         let dropped = ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(path) = dropped.filter(|_| enabled) {
-            self.set_source(path, ffmpeg);
+            self.set_source(path, ffmpeg, ui.ctx());
         }
         let file_hovering = enabled && ui.input(|i| !i.raw.hovered_files.is_empty());
 
@@ -153,7 +180,7 @@ impl ConversionForm {
         if response.clicked()
             && let Some(path) = pick_video(self.source.as_deref())
         {
-            self.set_source(path, ffmpeg);
+            self.set_source(path, ffmpeg, ui.ctx());
         }
     }
 
@@ -185,12 +212,19 @@ impl ConversionForm {
             return;
         };
 
-        match self.info.and_then(|i| i.duration) {
-            Some(seconds) => ui.label(format!("Length: {}", format_duration(seconds))),
-            None => ui.label("Length: unknown (ffprobe unavailable or not a video)"),
-        };
+        if self.probe.is_some() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label("Reading video…");
+            });
+        } else {
+            match self.info.and_then(|i| i.duration) {
+                Some(seconds) => ui.label(format!("Length: {}", format_duration(seconds))),
+                None => ui.label("Length: unknown (ffprobe unavailable or not a video)"),
+            };
+        }
 
-        if self.time_error().is_none() {
+        if self.probe.is_none() && self.time_error().is_none() {
             let size = self.request_size();
             let text = format!("Extracts {size}");
             if size.needs_confirmation() {
@@ -207,6 +241,18 @@ impl ConversionForm {
             ui.label(format!("Writes {}", pdf.display()));
         }
     }
+}
+
+/// Probe `source` on a new thread, repainting `ctx` once the result is sent.
+fn start_probe(ffmpeg: &Path, source: &Path, ctx: &egui::Context) -> Receiver<Option<VideoInfo>> {
+    let (sender, receiver) = mpsc::channel();
+    let (ffmpeg, source, ctx) = (ffmpeg.to_path_buf(), source.to_path_buf(), ctx.clone());
+    thread::spawn(move || {
+        // The receiver is gone if another video was chosen meanwhile; the result is then unwanted
+        let _ = sender.send(probe_video(&ffmpeg, &source));
+        ctx.request_repaint();
+    });
+    receiver
 }
 
 /// The first problem with a pair of typed times, if any; blank times are valid.
