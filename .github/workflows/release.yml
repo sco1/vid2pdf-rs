@@ -22,7 +22,7 @@ defaults:
 jobs:
   verify:
     name: Verify tag
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
@@ -66,20 +66,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Linux builds
           - app: vid2pdf
             package: vid2pdf-cli
             bin: vid2pdf
-            os: ubuntu-24.04
+            os: ubuntu-26.04
             target: x86_64-unknown-linux-musl
             archive: tar.gz
           # glibc rather than static musl: the GUI loads the system's display, OpenGL and font
-          # libraries at runtime. The oldest available runner sets the minimum glibc required.
+          # libraries at runtime. The runner's glibc (2.39 on Ubuntu 24.04) is the minimum the
+          # binary requires, so a newer runner drops support for older distributions.
           - app: vid2pdf-gui
             package: vid2pdf-gui
             bin: vid2pdf-gui
-            os: ubuntu-22.04
+            os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             archive: tar.gz
+
+          # Windows builds
           # Static C runtime, so the executables run without the Visual C++ Redistributable
           - app: vid2pdf
             package: vid2pdf-cli
@@ -96,6 +100,21 @@ jobs:
             archive: zip
             rustflags: -C target-feature=+crt-static
 
+          # MacOS builds
+          - app: vid2pdf
+            package: vid2pdf-cli
+            bin: vid2pdf
+            os: macos-26
+            target: aarch64-apple-darwin
+            archive: tar.gz
+          - app: vid2pdf-gui
+            package: vid2pdf-gui
+            bin: vid2pdf-gui
+            os: macos-26
+            target: aarch64-apple-darwin
+            archive: zip
+            bundle: macos-app
+
     env:
       APP: ${{ matrix.app }}
       PACKAGE: ${{ matrix.package }}
@@ -103,6 +122,7 @@ jobs:
       TARGET: ${{ matrix.target }}
       ARCHIVE: ${{ matrix.archive }}
       RUSTFLAGS: ${{ matrix.rustflags }}
+      BUNDLE: ${{ matrix.bundle }}
 
     steps:
       - name: Checkout
@@ -128,12 +148,32 @@ jobs:
 
           name="${APP}-${TAG}-${TARGET}"
           mkdir -p "dist/$name"
-          cp "target/$TARGET/release/${BIN}${ext}" README.md LICENSE "dist/$name/"
+          binary="target/$TARGET/release/${BIN}${ext}"
+          case "$BUNDLE" in
+            "") cp "$binary" "dist/$name/" ;;
+            macos-app) bash build_utils/bundle_macos.sh "$binary" "${TAG#v}" "dist/$name" ;;
+            *) echo "::error::unknown bundle type '$BUNDLE'"; exit 1 ;;
+          esac
+          cp README.md LICENSE "dist/$name/"
 
           cd dist
           case "$ARCHIVE" in
-            zip) 7z a -bd "$name.zip" "$name" > /dev/null ;;
-            tar.gz) tar --owner=0 --group=0 --numeric-owner -czf "$name.tar.gz" "$name" ;;
+            zip)
+              if [[ "$RUNNER_OS" == "macOS" ]]; then
+                # Apple's archiver keeps application bundles and their signatures intact
+                ditto -c -k --keepParent "$name" "$name.zip"
+              else
+                7z a -bd "$name.zip" "$name" > /dev/null
+              fi
+              ;;
+            tar.gz)
+              if [[ "$RUNNER_OS" == "macOS" ]]; then
+                # BSD tar: its own ownership flags, and no AppleDouble (._*) metadata entries
+                COPYFILE_DISABLE=1 tar --uid 0 --gid 0 --numeric-owner -czf "$name.tar.gz" "$name"
+              else
+                tar --owner=0 --group=0 --numeric-owner -czf "$name.tar.gz" "$name"
+              fi
+              ;;
             *) echo "::error::unknown archive type '$ARCHIVE'"; exit 1 ;;
           esac
           rm -r "$name"
@@ -150,7 +190,7 @@ jobs:
     name: Attest build provenance
     needs: build
     if: ${{ !github.event.repository.private }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -174,7 +214,7 @@ jobs:
     name: Upload release assets
     needs: [build, attest]
     if: ${{ !cancelled() && needs.build.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.attest.result) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write

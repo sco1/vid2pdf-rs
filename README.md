@@ -4,8 +4,8 @@
 <h1 align="center"> vid2pdf-rs </h1>
 
 <p align="center">
-<img alt="GitHub Release" src="https://img.shields.io/github/v/release/sco1/vid2pdf-rs">
-<img alt="GitHub License" src="https://img.shields.io/github/license/sco1/vid2pdf-rs?color=magenta">
+<a href="https://github.com/sco1/vid2pdf-rs/releases"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/sco1/vid2pdf-rs"></a>
+<a href="https://github.com/sco1/vid2pdf-rs/blob/main/LICENSE"><img alt="GitHub License" src="https://img.shields.io/github/license/sco1/vid2pdf-rs?color=magenta"></a>
 </p>
 
 Helper utility for converting a video file into a PDF image series.
@@ -18,7 +18,12 @@ A sibling of my `vid2pdf` [Python](https://github.com/sco1/vid2pdf) CLI and [Flu
 `vid2pdf` requires ffmpeg to be available on the host system. The latest version of ffmpeg can be downloaded from [ffmpeg.org](https://www.ffmpeg.org/download.html). If present, ffprobe is used to assist with guarding against potentially large extraction requests; this is typically distributed alongside ffmpeg in its release distribution and should not have to be downloaded separately.
 
 ### Prebuilt Binaries
-OS-specific binaries for all supported platforms are built in CI for every tagged release. The latest release may be found [here](https://github.com/sco1/vid2pdf-rs/releases/latest).
+OS-specific binaries for all supported platforms are [built in CI](https://github.com/sco1/vid2pdf-rs/blob/main/.github/workflows/release.yml) for every tagged release. The latest release may be found [here](https://github.com/sco1/vid2pdf-rs/releases/latest).
+
+#### macOS Gatekeeper
+The `vid2pdf` macOS builds are not signed with an Apple Developer ID or notarized, so Gatekeeper blocks them the first time they are opened after being downloaded with a web browser. See: ["Safely open apps on your Mac"](https://support.apple.com/en-us/102445) for options to allow their use.
+
+Installations from source using `cargo install` are built locally and are not affected.
 
 ### Installing From Source
 `vid2pdf` requires a Rust 1.95+ toolchain with Cargo.
@@ -94,8 +99,6 @@ Resolution of the ffmpeg binary is accomplished according to the following prece
   1. The `--ffmpeg-path` option (CLI) or the ffmpeg location setting (GUI)
   2. `FFMPEG_PATH` environment variable, if set
   3. `ffmpeg` on the system `PATH`
-
-**NOTE:** `--ffmpeg-path` is assumed to be specified as ffmpeg's base directory, where the binary is located at `<path>/bin/ffmpeg(.exe)`
 
 ### Timestamp Specification
 Start & end timestamps can be specified based on ffmpeg's [time duration specification syntax](https://www.ffmpeg.org/ffmpeg-utils.html#time-duration-syntax):
