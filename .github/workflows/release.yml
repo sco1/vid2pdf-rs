@@ -80,6 +80,21 @@ jobs:
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             archive: tar.gz
+          # Static C runtime, so the executables run without the Visual C++ Redistributable
+          - app: vid2pdf
+            package: vid2pdf-cli
+            bin: vid2pdf
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+            archive: zip
+            rustflags: -C target-feature=+crt-static
+          - app: vid2pdf-gui
+            package: vid2pdf-gui
+            bin: vid2pdf-gui
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+            archive: zip
+            rustflags: -C target-feature=+crt-static
 
     env:
       APP: ${{ matrix.app }}
@@ -87,6 +102,7 @@ jobs:
       BIN: ${{ matrix.bin }}
       TARGET: ${{ matrix.target }}
       ARCHIVE: ${{ matrix.archive }}
+      RUSTFLAGS: ${{ matrix.rustflags }}
 
     steps:
       - name: Checkout
