@@ -61,12 +61,12 @@ Options:
   -s, --start <START>            Start time, as [HH:]MM:SS[.m...] or S+[.m...] (omit for video start)
   -e, --end <END>                End time, as [HH:]MM:SS[.m...] or S+[.m...] (omit for video end)
   -f, --frame-type <FRAME_TYPE>  Intermediate frame format [default: jpeg] [possible values: png, jpeg]
-      --ffmpeg-path <PATH>       ffmpeg directory override
+      --ffmpeg-path <PATH>       ffmpeg location: the executable, its directory, or ffmpeg's base directory
   -y, --yes                      Skip the confirmation prompt for long clips
   -h, --help                     Print help
   -V, --version                  Print version
 ```
-<!-- [[[end]]] (sum: htZ1aWPGRM) -->
+<!-- [[[end]]] (sum: RnlyZFDTSa) -->
 
 #### GUI
 Coming soon<sup>TM</sup>

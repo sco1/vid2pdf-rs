@@ -15,7 +15,7 @@ const APP_NAME: &str = "vid2pdf";
 
 fn main() -> eframe::Result {
     let icon =
-        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon/app_icon.png"))
+        eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icon/app_icon_256.png"))
             .expect("bundled app icon is a valid PNG");
 
     let options = eframe::NativeOptions {

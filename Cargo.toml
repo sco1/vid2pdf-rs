@@ -24,6 +24,7 @@ indicatif = "0.18"
 eframe = { version = "0.38", features = ["persistence"] }
 rfd = "0.18"
 serde = { version = "1.0", features = ["derive"] }
+winresource = "0.1"
 
 # Core dependencies
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }

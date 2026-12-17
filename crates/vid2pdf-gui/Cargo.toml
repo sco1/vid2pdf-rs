@@ -16,3 +16,6 @@ eframe = { workspace = true }
 rfd = { workspace = true }
 serde = { workspace = true }
 vid2pdf-core = { workspace = true }
+
+[build-dependencies]
+winresource = { workspace = true }
