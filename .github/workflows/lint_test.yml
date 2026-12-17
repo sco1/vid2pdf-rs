@@ -23,16 +23,16 @@ jobs:
       contents: read
 
     steps:
-    - uses: actions/checkout@v7.0.1
-      with:
-        persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
-    # .rustfmt.toml uses unstable options (group_imports, imports_granularity)
-    - name: Install nightly rustfmt
-      run: rustup toolchain install nightly --profile minimal --component rustfmt
+      # .rustfmt.toml uses unstable options (group_imports, imports_granularity)
+      - name: Install nightly rustfmt
+        run: rustup toolchain install nightly --profile minimal --component rustfmt
 
-    - name: Check formatting
-      run: cargo +nightly fmt --check
+      - name: Check formatting
+        run: cargo +nightly fmt --check
 
   clippy:
     runs-on: ubuntu-latest
@@ -40,15 +40,15 @@ jobs:
       contents: read
 
     steps:
-    - uses: actions/checkout@v7.0.1
-      with:
-        persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
-    - name: Install stable toolchain
-      run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Install stable toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy
 
-    - name: Run clippy
-      run: cargo +stable clippy --all-targets --locked
+      - name: Run clippy
+        run: cargo +stable clippy --all-targets --locked
 
   docs:
     runs-on: ubuntu-latest
@@ -56,18 +56,18 @@ jobs:
       contents: read
 
     steps:
-    - uses: actions/checkout@v7.0.1
-      with:
-        persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
-    - name: Install stable toolchain
-      run: rustup toolchain install stable --profile minimal
+      - name: Install stable toolchain
+        run: rustup toolchain install stable --profile minimal
 
-    # Check only the core crate, so we don't have to do the aroundfuckery of fixing the CLI help text
-    - name: Build docs
-      run: cargo +stable doc --no-deps --locked --package vid2pdf-core
-      env:
-        RUSTDOCFLAGS: "-D warnings"
+      # Check only the core crate, so we don't have to do the aroundfuckery of fixing the CLI help text
+      - name: Build docs
+        run: cargo +stable doc --no-deps --locked --package vid2pdf-core
+        env:
+          RUSTDOCFLAGS: "-D warnings"
 
   test:
     runs-on: ubuntu-latest
@@ -79,12 +79,40 @@ jobs:
       fail-fast: false
 
     steps:
-    - uses: actions/checkout@v7.0.1
-      with:
-        persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
-    - name: Install ${{ matrix.toolchain }} toolchain
-      run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
+      - name: Install ${{ matrix.toolchain }} toolchain
+        run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
 
-    - name: Run tests
-      run: cargo +${{ matrix.toolchain }} test --locked
+      - name: Run tests
+        run: cargo +${{ matrix.toolchain }} test --locked
+
+  cog-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Install stable toolchain
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Check generated README content
+        env:
+          RUSTUP_TOOLCHAIN: stable
+          PIP_DISABLE_PIP_VERSION_CHECK: "1"
+        run: |
+          python -m pip install cogapp
+          cog -rc README.md
+          git diff --check
+          git diff --exit-code -- README.md

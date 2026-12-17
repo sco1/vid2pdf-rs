@@ -1,3 +1,45 @@
+//! Convert a video into a PDF series of stills.
+//!
+//! The conversion process utilizes ffmpeg, located by [`resolve_ffmpeg`], in three steps:
+//!
+//! 1. [`estimate_request`] attempts to size the requested range, so a large request can be
+//!    confirmed first
+//!     * Estimation is performed by ffprobe, which should be shipped alongside ffmpeg
+//! 2. [`extract_frames`] writes the frames to a temporary directory beside the source video
+//! 3. [`build_pdf`] places each frame on its own A4 landscape page and writes the PDF
+//!
+//! Extraction and PDF building block until done but have the ability to be stopped early when a
+//! shared cancel flag is set. Progress reporting is supported via a callback, allowing the caller
+//! to provide feedback to the user, such as a progress bar or spinner.
+//!
+//! On Windows, ffmpeg and ffprobe are started without a console window when the calling process
+//! has none.
+//!
+//! # Examples
+//! ```no_run
+//! use std::path::Path;
+//!
+//! use vid2pdf_core::{
+//!     ExtractOptions, Extraction, build_pdf, estimate_request, extract_frames, output_path,
+//!     resolve_ffmpeg,
+//! };
+//!
+//! let source = Path::new("clip.mp4");
+//! let ffmpeg = resolve_ffmpeg(None)?;
+//! let opts = ExtractOptions::default();
+//!
+//! let size = estimate_request(&ffmpeg, source, &opts);
+//! if size.needs_confirmation() {
+//!     println!("This will extract {size}");
+//! }
+//!
+//! if let Extraction::Complete(frames) = extract_frames(&ffmpeg, source, &opts, None, None)? {
+//!     build_pdf(&frames, &output_path(source, None)?, None, None)?;
+//!     frames.close()?;
+//! }
+//! # Ok::<(), vid2pdf_core::Error>(())
+//! ```
+
 mod error;
 mod ffmpeg;
 mod pdf;
@@ -12,6 +54,11 @@ pub use ffmpeg::{ExtractOptions, Extraction, FrameFormat, Frames, extract_frames
 pub use pdf::{Outcome, build_pdf, output_path};
 pub use size_check::{MAX_FRAMES, MAX_SPAN_SECONDS, RequestSize, estimate_request};
 
+/// Library version declared in `Cargo.toml`.
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
+
+#[cfg(test)]
+#[path = "lib_tests.rs"]
+mod tests;

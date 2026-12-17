@@ -47,7 +47,7 @@ impl From<FrameFormat> for CliFrameFormat {
 }
 
 #[derive(Debug, Parser)]
-#[command(name = "vid2pdf", version, about)]
+#[command(name = "vid2pdf", bin_name = "vid2pdf", version, about)]
 struct Cli {
     /// Source video
     source: PathBuf,

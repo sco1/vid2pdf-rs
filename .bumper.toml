@@ -5,3 +5,7 @@ versioning_type = "semver"
 [[tool.bumper.files]]
 file = "./Cargo.toml"
 key = "workspace.package.version"
+
+[[tool.bumper.files]]
+file = "./README.md"
+search = "--tag v{current_version}"

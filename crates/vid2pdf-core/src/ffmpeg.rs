@@ -40,6 +40,10 @@ const FFMPEG_BIN: &str = if cfg!(windows) {
 ///
 /// NOTE: `base_dir` and `FFMPEG_PATH` are assumed to be specified as ffmpeg's base directory, where
 /// the binary is located at `<path>/bin/ffmpeg(.exe)`
+///
+/// # Errors
+/// Returns [`Error::FfmpegNotRunnable`] if ffmpeg in a configured directory cannot be run, or
+/// [`Error::FfmpegNotFound`] if no directory is configured and ffmpeg is not on the `PATH`.
 pub fn resolve_ffmpeg(base_dir: Option<&Path>) -> Result<PathBuf> {
     let configured_path = base_dir
         .map(|dir| (FfmpegOrigin::Configured, dir.to_path_buf()))
@@ -76,14 +80,12 @@ pub fn resolve_ffmpeg(base_dir: Option<&Path>) -> Result<PathBuf> {
 
 /// Image format used for the intermediate frames.
 ///
-/// Available options:
-///   * PNG - Retain video resolution, typically higher run time & resulting PDF file size
-///   * JPEG - Lossy video frame compression, typically lower run time & resulting PDF file size
-///
-/// Defaults to JPEG.
+/// Defaults to [`FrameFormat::Jpeg`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum FrameFormat {
+    /// Lossless frames; typically a longer run and a larger PDF.
     Png,
+    /// Lossy compressed frames; typically a shorter run and a smaller PDF.
     #[default]
     Jpeg,
 }
@@ -98,13 +100,40 @@ impl FrameFormat {
     }
 }
 
+/// What to extract from a video: a time span and the frame image format.
+///
+/// The default extracts the whole video as JPEG frames.
+///
+/// # Examples
+/// ```
+/// use vid2pdf_core::{ExtractOptions, FrameFormat};
+///
+/// let opts = ExtractOptions { end: Some("1:30".into()), ..Default::default() };
+/// assert_eq!(opts.start, None);
+/// assert_eq!(opts.format, FrameFormat::Jpeg);
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExtractOptions {
+    /// Time to start extracting from; `None` starts at the beginning of the video.
+    ///
+    /// Passed to ffmpeg as written, so any ffmpeg time duration is accepted. Only
+    /// `[HH:]MM:SS[.m…]` and plain seconds are understood by [`estimate_request`]; other forms
+    /// leave the request's span unknown.
+    ///
+    /// [`estimate_request`]: crate::estimate_request
     pub start: Option<String>,
+    /// Time to stop extracting at; `None` runs to the end of the video.
+    ///
+    /// Measured from the start of the video, not from `start`, and passed to ffmpeg as written.
     pub end: Option<String>,
+    /// Image format of the extracted frames.
     pub format: FrameFormat,
 }
 
+/// Frames extracted by [`extract_frames`], held in a temporary directory.
+///
+/// Dropping this deletes the directory and its frames, ignoring any failure; use [`Frames::close`]
+/// if error reporting is desired.
 #[derive(Debug)]
 pub struct Frames {
     dir: NeighborTempDir,
@@ -113,6 +142,7 @@ pub struct Frames {
 }
 
 impl Frames {
+    /// Paths of the extracted frames, in frame order.
     pub fn paths(&self) -> &[PathBuf] {
         &self.paths
     }
@@ -122,6 +152,10 @@ impl Frames {
         self.format
     }
 
+    /// Delete the temporary directory and its frames, reporting any failure.
+    ///
+    /// # Errors
+    /// Returns [`Error::TempDir`] if the directory cannot be fully removed.
     pub fn close(self) -> Result<()> {
         self.dir.close()
     }
@@ -223,8 +257,14 @@ pub fn extract_frames(
         cmd.args(["-to", end]);
     }
 
+    cmd.arg("-i").arg(source);
+    if opts.format == FrameFormat::Jpeg {
+        // Quality scale is 2-31, lower is better
+        cmd.args(["-q:v", "2"]);
+    }
+
     let pattern = format!("{FRAME_PREFIX}%05d.{}", opts.format.extension());
-    cmd.arg("-i").arg(source).arg(tmpdir.path().join(pattern));
+    cmd.arg(tmpdir.path().join(pattern));
 
     let mut child = cmd
         .stdin(Stdio::null())
