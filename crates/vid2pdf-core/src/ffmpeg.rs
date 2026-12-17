@@ -88,7 +88,7 @@ fn first_working(
 ///
 /// // Search FFMPEG_PATH, then the system PATH
 /// let found = resolve_ffmpeg(None)?;
-/// println!("Using {}", found.display());
+/// println!("Using: {}", found.display());
 ///
 /// // A configured location; "C:/ffmpeg/bin" or "C:/ffmpeg/bin/ffmpeg.exe" would also work
 /// let configured = resolve_ffmpeg(Some(Path::new("C:/ffmpeg")))?;

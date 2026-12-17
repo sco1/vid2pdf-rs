@@ -9,20 +9,29 @@ use vid2pdf_core::{
     ExtractOptions, FrameFormat, RequestSize, VideoInfo, output_path, parse_timestamp, probe_video,
 };
 
-use crate::job::JobRequest;
+use crate::{job::JobRequest, layout::centered_row};
 
 /// Video file extensions offered by the browse dialog.
 const VIDEO_EXTENSIONS: &[&str] = &[
     "mp4", "m4v", "mov", "mkv", "webm", "avi", "wmv", "flv", "mpg", "mpeg", "ts", "3gp",
 ];
 
+/// Minimum size of the Generate PDF button.
+const GENERATE_BUTTON_SIZE: egui::Vec2 = egui::vec2(180.0, 36.0);
+
+/// Width of the Start and End fields; ample for timestamps such as `1:23:45.678`.
+const TIME_FIELD_WIDTH: f32 = 140.0;
+
 /// Shown when a time is not in a supported form.
-const TIME_FORMAT_ERROR: &str = "Use [HH:]MM:SS[.m] or seconds";
+const TIME_FORMAT_ERROR: &str = "Use [HH:]MM:SS[.m] or decimal seconds";
 
 /// Explains the accepted time forms.
-const TIME_HELP: &str = "Times are [HH:]MM:SS[.m…] or a number of seconds, e.g. 1:05.5 or 65.5.\n\
-    Leave Start blank to begin at the start of the video, and End blank to run to its end.\n\
-    End is a position in the video, not a length.";
+const TIME_HELP: &str = "ffmpeg supports two types of syntax for expressing time duration:
+
+* [HH:]MM:SS[.m...]
+* S+[.m...]
+
+For example, to specify 1 minute & 5.5 seconds, you can use 01:05.5 or 65.5";
 
 /// The conversion request being edited: source video, time span and frame format.
 #[derive(Default)]
@@ -116,6 +125,7 @@ impl ConversionForm {
     /// Returns a request when Generate PDF is clicked.
     pub fn ui(&mut self, ui: &mut egui::Ui, ffmpeg: Option<&Path>) -> Option<JobRequest> {
         self.poll_probe();
+        ui.heading("Source Video");
         self.source_section(ui, ffmpeg);
         ui.add_space(8.0);
         self.times_section(ui);
@@ -123,8 +133,8 @@ impl ConversionForm {
         self.summary_section(ui);
         ui.add_space(8.0);
 
-        ui.horizontal(|ui| {
-            egui::ComboBox::from_label("Frame type")
+        centered_row(ui, "frame_type", |ui| {
+            egui::ComboBox::from_label("Frame Type")
                 .selected_text(format_name(self.format))
                 .show_ui(ui, |ui| {
                     for format in [FrameFormat::Jpeg, FrameFormat::Png] {
@@ -133,14 +143,16 @@ impl ConversionForm {
                 })
                 .response
                 .on_hover_text("JPEG is smaller and faster; PNG is lossless");
+        });
+        ui.add_space(8.0);
 
-            let request = ffmpeg.and_then(|ffmpeg| self.request(ffmpeg));
-            let clicked = ui
-                .add_enabled(request.is_some(), egui::Button::new("Generate PDF"))
-                .clicked();
-            request.filter(|_| clicked)
-        })
-        .inner
+        let request = ffmpeg.and_then(|ffmpeg| self.request(ffmpeg));
+        let button = egui::Button::new(egui::RichText::new("Generate PDF").size(16.0))
+            .min_size(GENERATE_BUTTON_SIZE);
+        let clicked = ui
+            .vertical_centered(|ui| ui.add_enabled(request.is_some(), button).clicked())
+            .inner;
+        request.filter(|_| clicked)
     }
 
     /// The drop zone: shows the chosen video, accepts a dropped file, or browses when clicked.
@@ -186,23 +198,26 @@ impl ConversionForm {
 
     /// Start and end fields, with a help tooltip and validation message.
     fn times_section(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            let width = ((ui.available_width() - 40.0) / 2.0).max(80.0);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.start)
-                    .hint_text("Start (blank for start)")
-                    .desired_width(width),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.end)
-                    .hint_text("End (blank for end)")
-                    .desired_width(width),
-            );
-            ui.label("?").on_hover_text(TIME_HELP);
+        // Labels on the first row, so the help marker sits level with the fields
+        centered_row(ui, "times_row", |ui| {
+            egui::Grid::new("times")
+                .num_columns(3)
+                .min_col_width(0.0)
+                .spacing([16.0, 4.0])
+                .show(ui, |ui| {
+                    ui.label("Start");
+                    ui.label("End");
+                    ui.end_row();
+
+                    time_field(ui, &mut self.start, "Start of video");
+                    time_field(ui, &mut self.end, "End of video");
+                    ui.label("?").on_hover_text(TIME_HELP);
+                    ui.end_row();
+                });
         });
 
         if let Some(error) = self.time_error() {
-            ui.colored_label(ui.visuals().error_fg_color, error);
+            ui.vertical_centered(|ui| ui.colored_label(ui.visuals().error_fg_color, error));
         }
     }
 
@@ -213,11 +228,17 @@ impl ConversionForm {
         };
 
         if self.probe.is_some() {
-            ui.horizontal(|ui| {
+            centered_row(ui, "probing", |ui| {
                 ui.spinner();
                 ui.label("Reading video…");
             });
-        } else {
+        }
+        ui.vertical_centered(|ui| self.summary_lines(ui, source));
+    }
+
+    /// The summary's text lines, each centered.
+    fn summary_lines(&self, ui: &mut egui::Ui, source: &Path) {
+        if self.probe.is_none() {
             match self.info.and_then(|i| i.duration) {
                 Some(seconds) => ui.label(format!("Length: {}", format_duration(seconds))),
                 None => ui.label("Length: unknown (ffprobe unavailable or not a video)"),
@@ -253,6 +274,13 @@ fn start_probe(ffmpeg: &Path, source: &Path, ctx: &egui::Context) -> Receiver<Op
         ctx.request_repaint();
     });
     receiver
+}
+
+/// A time entry field, showing `hint` while it is blank.
+fn time_field(ui: &mut egui::Ui, text: &mut String, hint: &str) {
+    // Sized explicitly: a grid cell would otherwise cap the field at its column's previous width
+    let size = egui::vec2(TIME_FIELD_WIDTH, ui.spacing().interact_size.y);
+    ui.add_sized(size, egui::TextEdit::singleline(text).hint_text(hint));
 }
 
 /// The first problem with a pair of typed times, if any; blank times are valid.

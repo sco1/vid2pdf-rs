@@ -72,6 +72,14 @@ jobs:
             os: ubuntu-24.04
             target: x86_64-unknown-linux-musl
             archive: tar.gz
+          # glibc rather than static musl: the GUI loads the system's display, OpenGL and font
+          # libraries at runtime. The oldest available runner sets the minimum glibc required.
+          - app: vid2pdf-gui
+            package: vid2pdf-gui
+            bin: vid2pdf-gui
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
 
     env:
       APP: ${{ matrix.app }}

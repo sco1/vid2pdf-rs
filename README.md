@@ -69,7 +69,15 @@ Options:
 <!-- [[[end]]] (sum: RnlyZFDTSa) -->
 
 #### GUI
-Coming soon<sup>TM</sup>
+Install a tagged release from the GitHub repository:
+
+```shell
+cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v0.1.0 vid2pdf-gui
+```
+
+<p align="center" width="100%">
+<img width="60%" src="https://raw.githubusercontent.com/sco1/vid2pdf-rs/refs/heads/main/doc/gui_screenshot.png">
+</p>
 
 ## Usage
 For example:

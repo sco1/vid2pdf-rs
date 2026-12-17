@@ -6,6 +6,7 @@ use vid2pdf_core::resolve_ffmpeg;
 use crate::{
     form::ConversionForm,
     job::{Job, JobRequest, JobResult, Progress},
+    layout::centered_row,
     settings::Settings,
 };
 
@@ -151,24 +152,30 @@ impl App {
         }
 
         match &self.last_result {
-            None => {}
+            None => {
+                ui.vertical_centered(|ui| ui.weak("Conversion progress and results"));
+            }
             Some(JobResult::Written {
                 out_file,
                 cleanup_error,
             }) => {
-                ui.label(format!("Wrote {}", out_file.display()));
-                if let Some(error) = cleanup_error {
-                    ui.colored_label(
-                        ui.visuals().warn_fg_color,
-                        format!("Temporary frames could not be removed: {error}"),
-                    );
-                }
+                ui.vertical_centered(|ui| {
+                    ui.label(format!("Wrote {}", out_file.display()));
+                    if let Some(error) = cleanup_error {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            format!("Temporary frames could not be removed: {error}"),
+                        );
+                    }
+                });
             }
             Some(JobResult::Cancelled) => {
-                ui.label("Cancelled; no PDF was written.");
+                ui.vertical_centered(|ui| ui.label("Cancelled; no PDF was written."));
             }
             Some(JobResult::Failed(error)) => {
-                ui.colored_label(ui.visuals().error_fg_color, &error.message);
+                ui.vertical_centered(|ui| {
+                    ui.colored_label(ui.visuals().error_fg_color, &error.message)
+                });
                 if let Some(details) = &error.details {
                     egui::CollapsingHeader::new("Details").show(ui, |ui| {
                         egui::ScrollArea::vertical()
@@ -193,17 +200,17 @@ impl App {
     fn ffmpeg_section(&mut self, ui: &mut egui::Ui) {
         ui.heading("ffmpeg");
 
-        match &self.ffmpeg {
+        ui.vertical_centered(|ui| match &self.ffmpeg {
             FfmpegStatus::Found(path) => {
-                ui.label(format!("Using {}", path.display()));
+                ui.label(format!("Using: {}", path.display()));
             }
             FfmpegStatus::Missing(reason) => {
                 ui.colored_label(ui.visuals().error_fg_color, reason);
             }
-        }
+        });
 
-        ui.horizontal(|ui| {
-            if ui.button("Locate…").clicked()
+        centered_row(ui, "ffmpeg_buttons", |ui| {
+            if ui.button("Locate ffmpeg").clicked()
                 && let Some(path) = pick_ffmpeg()
             {
                 self.set_ffmpeg_location(Some(path), ui.ctx());
@@ -211,7 +218,7 @@ impl App {
 
             if self.settings.ffmpeg_location.is_some()
                 && ui
-                    .button("Detect automatically")
+                    .button("Detect From System")
                     .on_hover_text("Forget the chosen location and search FFMPEG_PATH and PATH")
                     .clicked()
             {
@@ -229,7 +236,10 @@ impl eframe::App for App {
         egui::CentralPanel::default().show(ui, |ui| {
             let idle = self.job.is_none();
             ui.add_enabled_ui(idle, |ui| self.ffmpeg_section(ui));
+
+            ui.add_space(8.0);
             ui.separator();
+            ui.add_space(8.0);
 
             let requested = ui
                 .add_enabled_ui(idle, |ui| self.form.ui(ui, self.ffmpeg.path()))
@@ -239,7 +249,11 @@ impl eframe::App for App {
             }
 
             ui.add_space(8.0);
-            self.status_section(ui);
+            // Bordered and filling the rest of the window, so the area reads as reserved for status
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                self.status_section(ui);
+            });
         });
 
         self.confirmation_dialog(&ctx);
@@ -265,7 +279,7 @@ fn job_progress(ui: &mut egui::Ui, job: &Job) {
             .animate(true),
         Progress::Extracting { frames } => match job.estimated_frames().filter(|&t| t > 0) {
             Some(total) => egui::ProgressBar::new((frames as f32 / total as f32).min(1.0))
-                .text(format!("Extracting frames: {frames} of ~{total}")),
+                .text(format!("Extracting frames: {frames} of {total}")),
             None => egui::ProgressBar::new(0.0)
                 .text(format!("Extracting frames: {frames}"))
                 .animate(true),
@@ -280,7 +294,7 @@ fn job_progress(ui: &mut egui::Ui, job: &Job) {
     };
 
     ui.add(bar);
-    ui.horizontal(|ui| {
+    centered_row(ui, "job_controls", |ui| {
         if job.is_cancelling() {
             ui.spinner();
             ui.label("Cancelling…");
