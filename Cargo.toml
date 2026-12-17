@@ -3,11 +3,12 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 repository = "https://github.com/sco1/vid2pdf-rs"
+publish = false
 
 [workspace.dependencies]
 # Shared dependencies

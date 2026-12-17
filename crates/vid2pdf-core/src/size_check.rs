@@ -7,7 +7,7 @@ use crate::{
 };
 
 /// Estimated frame count above which a request needs confirmation.
-pub const MAX_FRAMES: f64 = 3600.0;
+pub const MAX_FRAMES: u64 = 3600;
 
 /// Requested span, in seconds, above which a request needs confirmation when the frame rate is
 /// unknown.
@@ -76,7 +76,7 @@ impl RequestSize {
     /// * If the span is unknown, never.
     pub fn needs_confirmation(&self) -> bool {
         match (self.span_seconds, self.fps) {
-            (Some(span), Some(fps)) => span * fps > MAX_FRAMES,
+            (Some(span), Some(fps)) => span * fps > MAX_FRAMES as f64,
             (Some(span), None) => span > MAX_SPAN_SECONDS,
             (None, _) => false,
         }

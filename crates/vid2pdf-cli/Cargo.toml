@@ -6,6 +6,7 @@ description = "Command-line tool to convert a video file to a PDF image series."
 edition = { workspace = true }
 repository = { workspace = true }
 license = { workspace = true }
+publish = { workspace = true }
 
 [[bin]]
 name = "vid2pdf"
