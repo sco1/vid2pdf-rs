@@ -9,7 +9,7 @@ use vid2pdf_core::{
     ExtractOptions, FrameFormat, RequestSize, VideoInfo, output_path, parse_timestamp, probe_video,
 };
 
-use crate::{job::JobRequest, layout::centered_row};
+use crate::{job::JobRequest, layout::centered_row, preview::Preview};
 
 /// Video file extensions offered by the browse dialog.
 const VIDEO_EXTENSIONS: &[&str] = &[
@@ -48,6 +48,8 @@ pub struct ConversionForm {
     end: String,
     /// Format of the intermediate frames.
     format: FrameFormat,
+    /// Preview of `source`, once probing has found its length.
+    preview: Option<Preview>,
 }
 
 impl ConversionForm {
@@ -56,6 +58,7 @@ impl ConversionForm {
     /// A probe still running for a previous video is abandoned; its result is never used.
     fn set_source(&mut self, source: PathBuf, ffmpeg: Option<&Path>, ctx: &egui::Context) {
         self.info = None;
+        self.preview = None;
         self.probe = ffmpeg.map(|ffmpeg| start_probe(ffmpeg, &source, ctx));
         self.source = Some(source);
     }
@@ -196,6 +199,38 @@ impl ConversionForm {
         }
     }
 
+    /// Show the preview of the source video, whose range slider sets the start and end times.
+    ///
+    /// The preview is created once probing has found the video's length, which the slider spans.
+    /// Until then, a message says why there is no preview.
+    ///
+    /// Call after [`Self::ui`] on each redraw to pick up the probe result and any changes to the
+    /// Start and End fields so the preview is always in sync with the form.
+    pub fn preview_ui(&mut self, ui: &mut egui::Ui, ffmpeg: Option<&Path>) {
+        ui.heading("Preview");
+
+        if self.preview.is_none()
+            && self.probe.is_none()
+            && let (Some(ffmpeg), Some(source), Some(info)) = (ffmpeg, &self.source, self.info)
+            && let Some(duration) = info.duration
+        {
+            let preview = Preview::new(ffmpeg.to_path_buf(), source.clone(), duration, info.fps);
+            self.preview = Some(preview);
+        }
+        let Some(preview) = &mut self.preview else {
+            let reason = match (&self.source, ffmpeg) {
+                (None, _) => "Choose a source video to preview it here",
+                (Some(_), None) => "Locate ffmpeg to preview the video",
+                (Some(_), Some(_)) if self.probe.is_some() => "Reading video…",
+                (Some(_), Some(_)) => "No preview: the video's length could not be read",
+            };
+            ui.centered_and_justified(|ui| ui.weak(reason));
+            return;
+        };
+
+        preview.ui(ui, &mut self.start, &mut self.end);
+    }
+
     /// Start and end fields, with a help tooltip and validation message.
     fn times_section(&mut self, ui: &mut egui::Ui) {
         // Labels on the first row, so the help marker sits level with the fields
@@ -269,7 +304,8 @@ fn start_probe(ffmpeg: &Path, source: &Path, ctx: &egui::Context) -> Receiver<Op
     let (sender, receiver) = mpsc::channel();
     let (ffmpeg, source, ctx) = (ffmpeg.to_path_buf(), source.to_path_buf(), ctx.clone());
     thread::spawn(move || {
-        // The receiver is gone if another video was chosen meanwhile; the result is then unwanted
+        // Sending fails only if a new probe has replaced this one, e.g. for another video; drop
+        // the result in this case
         let _ = sender.send(probe_video(&ffmpeg, &source));
         ctx.request_repaint();
     });

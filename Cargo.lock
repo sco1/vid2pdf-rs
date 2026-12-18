@@ -4110,6 +4110,7 @@ name = "vid2pdf-gui"
 version = "1.0.0"
 dependencies = [
  "eframe",
+ "image",
  "rfd",
  "serde",
  "vid2pdf-core",
