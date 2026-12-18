@@ -148,11 +148,10 @@ pub fn build_pdf(
 
         let page_settings = PageSettings::from_wh(A4_LANDSCAPE_WIDTH, A4_LANDSCAPE_HEIGHT)
             .expect("A4 page dimensions are positive constants");
-        let draw_size =
-            Size::from_wh(placement.width, placement.height).ok_or_else(|| Error::FrameDecode {
-                path: img_path.clone(),
-                reason: format!("invalid image size {image_w}x{image_h}"),
-            })?;
+        // krilla rejects images with a zero dimension, so a loaded frame always fits with a
+        // positive size
+        let draw_size = Size::from_wh(placement.width, placement.height)
+            .expect("a loaded frame fits the page with a positive size");
 
         let mut page = out_pdf.start_page_with(page_settings);
         let mut surface = page.surface();

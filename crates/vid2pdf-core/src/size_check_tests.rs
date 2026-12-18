@@ -39,6 +39,19 @@ fn frame_threshold_is_exclusive() {
 }
 
 #[test]
+fn frame_threshold_applies_to_the_rounded_estimate() {
+    // 120 s at these rates is about 3600.4 and 3600.6 frames
+    let rounds_to_limit = size(Some(120.0), Some(3600.4 / 120.0));
+    assert_eq!(rounds_to_limit.estimated_frames(), Some(MAX_FRAMES));
+    assert!(!rounds_to_limit.needs_confirmation());
+    assert!(rounds_to_limit.to_string().starts_with("~3600 frames"));
+
+    let rounds_over_limit = size(Some(120.0), Some(3600.6 / 120.0));
+    assert_eq!(rounds_over_limit.estimated_frames(), Some(MAX_FRAMES + 1));
+    assert!(rounds_over_limit.needs_confirmation());
+}
+
+#[test]
 fn high_frame_rate_lowers_the_span_limit() {
     // 90 s at 60 fps is 5400 frames, over the limit despite being under 120 s
     let request = request_size(None, Some("1:30"), probed(Some(600.0), Some(60.0)));
