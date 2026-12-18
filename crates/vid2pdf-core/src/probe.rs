@@ -30,7 +30,7 @@ pub struct VideoInfo {
 ///   1. The video stream's length
 ///   2. The video stream's `DURATION` tag, e.g. MKV and WebM
 ///   3. The container's length; this may run past the last frame, e.g. when the audio is longer
-///   than the video
+///      than the video
 ///
 /// Blocks while ffprobe runs. Probing should be brief, as only the file's headers are read.
 ///
