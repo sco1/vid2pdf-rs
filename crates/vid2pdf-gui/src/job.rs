@@ -1,5 +1,4 @@
 use std::{
-    error::Error as _,
     path::PathBuf,
     sync::{
         Arc,
@@ -10,7 +9,9 @@ use std::{
 };
 
 use eframe::egui;
-use vid2pdf_core::{Error, ExtractOptions, Extraction, Outcome, build_pdf, extract_frames};
+use vid2pdf_core::{ExtractOptions, Extraction, Outcome, build_pdf, extract_frames};
+
+use crate::report::ErrorReport;
 
 /// Everything needed to run one conversion.
 #[derive(Debug, Clone)]
@@ -38,41 +39,6 @@ pub enum Progress {
     Building { done: usize, total: usize },
 }
 
-/// A failure, split into a short message and optional longer output, such as ffmpeg's errors.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JobError {
-    /// What went wrong, including its underlying cause(s).
-    pub message: String,
-    /// ffmpeg's error output, if relevant.
-    pub details: Option<String>,
-}
-
-impl From<Error> for JobError {
-    fn from(err: Error) -> Self {
-        let details = match &err {
-            Error::NoFramesExtracted { stderr } | Error::FfmpegFailed { stderr, .. }
-                if !stderr.is_empty() =>
-            {
-                Some(stderr.clone())
-            }
-            _ => None,
-        };
-
-        // ffmpeg's output is shown separately, so keep only the summary line of its failure
-        let mut message = match &err {
-            Error::FfmpegFailed { status, .. } => format!("ffmpeg exited with {status}"),
-            _ => err.to_string(),
-        };
-        let mut source = err.source();
-        while let Some(cause) = source {
-            message.push_str(&format!(": {cause}"));
-            source = cause.source();
-        }
-
-        Self { message, details }
-    }
-}
-
 /// Conversion pipeline result.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JobResult {
@@ -84,7 +50,7 @@ pub enum JobResult {
     /// The user cancelled the conversion; nothing was written.
     Cancelled,
     /// The conversion failed; nothing was written.
-    Failed(JobError),
+    Failed(ErrorReport),
 }
 
 /// A message from the worker thread.
@@ -162,10 +128,9 @@ impl Job {
                 // The worker panicked before reporting a result
                 Err(TryRecvError::Disconnected) => {
                     self.join();
-                    return Some(JobResult::Failed(JobError {
-                        message: "the conversion stopped unexpectedly".to_owned(),
-                        details: None,
-                    }));
+                    return Some(JobResult::Failed(ErrorReport::new(
+                        "the conversion stopped unexpectedly",
+                    )));
                 }
             }
         }
@@ -214,7 +179,7 @@ fn run(request: &JobRequest, cancel: &AtomicBool, report: &dyn Fn(Progress)) -> 
     match outcome {
         Ok(Outcome::Written) => JobResult::Written {
             out_file: request.out_file.clone(),
-            cleanup_error: cleanup.err().map(|err| JobError::from(err).message),
+            cleanup_error: cleanup.err().map(|err| ErrorReport::from(err).message),
         },
         Ok(Outcome::Cancelled) => JobResult::Cancelled,
         Err(err) => JobResult::Failed(err.into()),

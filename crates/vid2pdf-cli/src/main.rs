@@ -98,17 +98,20 @@ fn confirm_large_request(request: &RequestSize) -> Result<()> {
     }
 }
 
-/// Append ffmpeg's error output to a [`CoreError::NoFramesExtracted`] error.
+/// Append ffmpeg's error output, if any, to a core error.
 ///
-/// Core omits ffmpeg's output from this error's message because it is often verbose, but it is the
-/// only clue when no frames were written for a reason other than the start and end times, e.g. an
-/// invalid timestamp or a source that is not a video. Other errors are returned unchanged.
+/// Core leaves ffmpeg's output out of its error messages because it is often verbose, but it is
+/// the only clue to why ffmpeg failed or wrote no frames, e.g. an invalid timestamp or a source
+/// that is not a video.
+///
+/// Other errors are returned unchanged.
 fn with_ffmpeg_output(err: anyhow::Error) -> anyhow::Error {
-    match err.downcast_ref::<CoreError>() {
-        Some(CoreError::NoFramesExtracted { stderr }) if !stderr.is_empty() => {
-            anyhow!("{err}\n\nffmpeg output:\n{stderr}")
-        }
-        _ => err,
+    match err
+        .downcast_ref::<CoreError>()
+        .and_then(CoreError::ffmpeg_stderr)
+    {
+        Some(stderr) => anyhow!("{err}\n\nffmpeg output:\n{stderr}"),
+        None => err,
     }
 }
 

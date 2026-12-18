@@ -108,17 +108,17 @@ fn frames_fit_the_area_keeping_aspect_ratio() {
 
 #[test]
 fn missing_frame_has_a_short_message() {
-    let (message, details) = describe_error(Error::NoFramesExtracted {
+    let report = describe_error(Error::NoFramesExtracted {
         stderr: "detail".into(),
     });
-    assert_eq!(message, "No frame at this time");
-    assert_eq!(details, "detail");
+    assert_eq!(report.message, "No frame at this time");
+    assert_eq!(report.details.as_deref(), Some("detail"));
 }
 
 #[test]
 fn invalid_png_is_reported() {
-    let (message, _) = decode_png(b"not a png").unwrap_err();
-    assert_eq!(message, "The preview frame could not be decoded");
+    let report = decode_png(b"not a png").unwrap_err();
+    assert_eq!(report.message, "The preview frame could not be decoded");
 }
 
 /// A 20 s video at 30 fps, as a selection spanning the whole video.

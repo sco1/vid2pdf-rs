@@ -1,39 +1,6 @@
-use std::{io, path::Path};
+use std::path::Path;
 
 use super::*;
-
-#[test]
-fn no_frames_error_keeps_ffmpeg_output_as_details() {
-    let err = JobError::from(Error::NoFramesExtracted {
-        stderr: "Invalid data found".into(),
-    });
-    assert_eq!(
-        err.message,
-        "ffmpeg did not extract any frames, please check the start and end times"
-    );
-    assert_eq!(err.details.as_deref(), Some("Invalid data found"));
-}
-
-#[test]
-fn empty_ffmpeg_output_has_no_details() {
-    let err = JobError::from(Error::NoFramesExtracted {
-        stderr: String::new(),
-    });
-    assert_eq!(err.details, None);
-}
-
-#[test]
-fn message_includes_underlying_causes() {
-    let err = JobError::from(Error::PdfWrite {
-        path: "out.pdf".into(),
-        source: io::Error::other("file is locked"),
-    });
-    assert_eq!(
-        err.message,
-        "failed to write PDF to 'out.pdf': file is locked"
-    );
-    assert_eq!(err.details, None);
-}
 
 #[test]
 fn missing_source_fails_without_starting_ffmpeg() {

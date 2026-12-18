@@ -7,7 +7,7 @@ use std::{
 use eframe::egui;
 use vid2pdf_core::{Error, format_timestamp, grab_frame, parse_timestamp};
 
-use crate::layout::centered_row;
+use crate::{layout::centered_row, report::ErrorReport};
 
 /// Longest side of a preview frame, in pixels; enough for a sharp image on high-DPI displays.
 const FRAME_MAX_EDGE: u32 = 960;
@@ -137,8 +137,8 @@ impl Selection {
     }
 }
 
-/// Result of grabbing a frame: the decoded image, or a short message and longer details.
-type GrabResult = Result<egui::ColorImage, (String, String)>;
+/// Result of grabbing a frame: the decoded image, or why it could not be shown.
+type GrabResult = Result<egui::ColorImage, ErrorReport>;
 
 /// A frame to show: where to seek, and what to say about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,8 +192,8 @@ pub struct Preview {
     running: Option<Grab>,
     /// The latest frame grabbed successfully.
     shown: Option<Shown>,
-    /// Why the latest grab failed, as a short message and longer details.
-    error: Option<(String, String)>,
+    /// Why the latest grab failed.
+    error: Option<ErrorReport>,
 }
 
 impl Preview {
@@ -274,10 +274,9 @@ impl Preview {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return,
             // The grab thread panicked
-            Err(TryRecvError::Disconnected) => Err((
-                "The preview frame could not be read".to_owned(),
-                String::new(),
-            )),
+            Err(TryRecvError::Disconnected) => {
+                Err(ErrorReport::new("The preview frame could not be read"))
+            }
         };
 
         let request = grab.request.clone();
@@ -354,9 +353,9 @@ impl Preview {
         }
 
         centered_row(ui, "preview_status", |ui| {
-            if let Some((message, details)) = &self.error {
-                let label = ui.colored_label(ui.visuals().error_fg_color, message);
-                if !details.is_empty() {
+            if let Some(error) = &self.error {
+                let label = ui.colored_label(ui.visuals().error_fg_color, &error.message);
+                if let Some(details) = &error.details {
                     label.on_hover_text(details);
                 }
             } else if let Some(shown) = &self.shown {
@@ -493,23 +492,23 @@ fn fit_size(image: egui::Vec2, area: egui::Vec2) -> egui::Vec2 {
     image * (area.x / image.x).min(area.y / image.y)
 }
 
-/// A short message for a failed grab, and longer details such as ffmpeg's errors.
-fn describe_error(err: Error) -> (String, String) {
+/// Why a grab failed, with ffmpeg's errors as the details.
+fn describe_error(err: Error) -> ErrorReport {
     match err {
-        Error::NoFramesExtracted { stderr } => ("No frame at this time".to_owned(), stderr),
-        Error::FfmpegFailed { status, stderr } => (format!("ffmpeg exited with {status}"), stderr),
-        err => (err.to_string(), String::new()),
+        Error::NoFramesExtracted { .. } => ErrorReport {
+            message: "No frame at this time".to_owned(),
+            details: err.ffmpeg_stderr().map(str::to_owned),
+        },
+        err => err.into(),
     }
 }
 
 /// Decode a PNG frame into an image egui can show.
 fn decode_png(png: &[u8]) -> GrabResult {
     let image = image::load_from_memory_with_format(png, image::ImageFormat::Png)
-        .map_err(|err| {
-            (
-                "The preview frame could not be decoded".to_owned(),
-                err.to_string(),
-            )
+        .map_err(|err| ErrorReport {
+            message: "The preview frame could not be decoded".to_owned(),
+            details: Some(err.to_string()),
         })?
         .to_rgba8();
     let size = [image.width() as usize, image.height() as usize];

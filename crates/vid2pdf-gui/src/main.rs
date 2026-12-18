@@ -10,6 +10,7 @@ mod form;
 mod job;
 mod layout;
 mod preview;
+mod report;
 mod settings;
 
 /// Name used for the window title and the settings folder.

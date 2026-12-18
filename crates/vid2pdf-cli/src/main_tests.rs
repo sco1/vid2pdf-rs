@@ -25,6 +25,24 @@ fn no_frames_error_gains_ffmpeg_output() {
 }
 
 #[test]
+fn ffmpeg_failure_gains_ffmpeg_output() {
+    let err = with_ffmpeg_output(
+        CoreError::FfmpegFailed {
+            status: process::ExitStatus::default(),
+            stderr: "Invalid argument".into(),
+        }
+        .into(),
+    );
+    // The exit status is worded differently on each platform
+    let text = err.to_string();
+    assert!(text.starts_with("ffmpeg exited with "), "{text}");
+    assert!(
+        text.ends_with("\n\nffmpeg output:\nInvalid argument"),
+        "{text}"
+    );
+}
+
+#[test]
 fn no_frames_error_without_output_is_unchanged() {
     let err = with_ffmpeg_output(
         CoreError::NoFramesExtracted {
