@@ -12,6 +12,7 @@ mod layout;
 mod preview;
 mod report;
 mod settings;
+mod task;
 
 /// Name used for the window title and the settings folder.
 const APP_NAME: &str = "vid2pdf";

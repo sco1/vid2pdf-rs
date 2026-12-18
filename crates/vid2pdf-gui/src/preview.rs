@@ -1,13 +1,9 @@
-use std::{
-    path::PathBuf,
-    sync::mpsc::{self, Receiver, TryRecvError},
-    thread,
-};
+use std::path::PathBuf;
 
 use eframe::egui;
 use vid2pdf_core::{Error, format_timestamp, grab_frame, parse_timestamp};
 
-use crate::{layout::centered_row, report::ErrorReport};
+use crate::{layout::centered_row, report::ErrorReport, task::Task};
 
 /// Longest side of a preview frame, in pixels; enough for a sharp image on high-DPI displays.
 const FRAME_MAX_EDGE: u32 = 960;
@@ -161,7 +157,7 @@ impl FrameRequest {
 /// A frame grab running on a worker thread.
 struct Grab {
     request: FrameRequest,
-    receiver: Receiver<GrabResult>,
+    task: Task<GrabResult>,
 }
 
 /// A frame shown in the preview.
@@ -270,14 +266,12 @@ impl Preview {
         let Some(grab) = &self.running else {
             return;
         };
-        let result = match grab.receiver.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return,
-            // The grab thread panicked
-            Err(TryRecvError::Disconnected) => {
-                Err(ErrorReport::new("The preview frame could not be read"))
-            }
+        let Some(result) = grab.task.poll() else {
+            return;
         };
+        let result = result.unwrap_or_else(|_panicked| {
+            Err(ErrorReport::new("The preview frame could not be read"))
+        });
 
         let request = grab.request.clone();
         self.running = None;
@@ -308,22 +302,16 @@ impl Preview {
             return;
         }
 
-        let (sender, receiver) = mpsc::channel();
         let (ffmpeg, source) = (self.ffmpeg.clone(), self.source.clone());
         let time = wanted.time.clone();
-        let ctx = ctx.clone();
-        thread::spawn(move || {
-            let result = grab_frame(&ffmpeg, &source, &time, FRAME_MAX_EDGE)
+        let task = Task::spawn(ctx, move || {
+            grab_frame(&ffmpeg, &source, &time, FRAME_MAX_EDGE)
                 .map_err(describe_error)
-                .and_then(|png| decode_png(&png));
-
-            // Sending fails only if the preview was replaced during the grab; drop the frame then
-            let _ = sender.send(result);
-            ctx.request_repaint();
+                .and_then(|png| decode_png(&png))
         });
         self.running = Some(Grab {
             request: wanted,
-            receiver,
+            task,
         });
     }
 

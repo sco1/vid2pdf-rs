@@ -1,8 +1,4 @@
-use std::{
-    path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver, TryRecvError},
-    thread,
-};
+use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use vid2pdf_core::{
@@ -10,7 +6,7 @@ use vid2pdf_core::{
     parse_timestamp, probe_video,
 };
 
-use crate::{job::JobRequest, layout::centered_row, preview::Preview};
+use crate::{job::JobRequest, layout::centered_row, preview::Preview, task::Task};
 
 /// Video file extensions offered by the browse dialog.
 const VIDEO_EXTENSIONS: &[&str] = &[
@@ -41,8 +37,8 @@ pub struct ConversionForm {
     source: Option<PathBuf>,
     /// Properties of `source`, if it could be probed.
     info: Option<VideoInfo>,
-    /// Probe of `source` still running in the background, delivering its result here.
-    probe: Option<Receiver<Option<VideoInfo>>>,
+    /// Probe of `source` still running in the background.
+    probe: Option<Task<Option<VideoInfo>>>,
     /// Start time, as typed.
     start: String,
     /// End time, as typed.
@@ -73,18 +69,12 @@ impl ConversionForm {
 
     /// Take the background probe's result, if it has finished.
     fn poll_probe(&mut self) {
-        let Some(receiver) = &self.probe else {
+        let Some(result) = self.probe.as_ref().and_then(Task::poll) else {
             return;
         };
-        match receiver.try_recv() {
-            Ok(info) => {
-                self.info = info;
-                self.probe = None;
-            }
-            Err(TryRecvError::Empty) => {}
-            // The probe thread panicked; treat the video as unprobed
-            Err(TryRecvError::Disconnected) => self.probe = None,
-        }
+        // A probe that panicked leaves the video unprobed
+        self.info = result.ok().flatten();
+        self.probe = None;
     }
 
     /// Extraction options for the current input; times are passed as typed, or `None` if blank.
@@ -300,17 +290,10 @@ impl ConversionForm {
     }
 }
 
-/// Probe `source` on a new thread, repainting `ctx` once the result is sent.
-fn start_probe(ffmpeg: &Path, source: &Path, ctx: &egui::Context) -> Receiver<Option<VideoInfo>> {
-    let (sender, receiver) = mpsc::channel();
-    let (ffmpeg, source, ctx) = (ffmpeg.to_path_buf(), source.to_path_buf(), ctx.clone());
-    thread::spawn(move || {
-        // Sending fails only if a new probe has replaced this one, e.g. for another video; drop
-        // the result in this case
-        let _ = sender.send(probe_video(&ffmpeg, &source));
-        ctx.request_repaint();
-    });
-    receiver
+/// Probe `source` in the background, repainting `ctx` once the result is ready.
+fn start_probe(ffmpeg: &Path, source: &Path, ctx: &egui::Context) -> Task<Option<VideoInfo>> {
+    let (ffmpeg, source) = (ffmpeg.to_path_buf(), source.to_path_buf());
+    Task::spawn(ctx, move || probe_video(&ffmpeg, &source))
 }
 
 /// A time entry field, showing `hint` while it is blank.
