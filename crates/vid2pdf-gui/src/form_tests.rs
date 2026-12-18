@@ -6,15 +6,11 @@ fn blank_times_are_valid() {
     assert_eq!(time_error("  ", "\t"), None);
 }
 
+/// The accepted forms are tested in core's `parse_timestamp`; this checks how the form reports
+/// them.
 #[test]
-fn supported_forms_are_valid() {
-    assert_eq!(time_error("1:05.5", "01:00:05"), None);
-    assert_eq!(time_error("65.5", ""), None);
-    assert_eq!(time_error("", "90"), None);
-}
-
-#[test]
-fn unsupported_forms_are_rejected() {
+fn parsed_times_are_valid_and_unparsed_times_report_the_format() {
+    assert_eq!(time_error("1:05.5", "90"), None);
     assert_eq!(time_error("500ms", ""), Some(TIME_FORMAT_ERROR));
     assert_eq!(time_error("", "1:75"), Some(TIME_FORMAT_ERROR));
 }

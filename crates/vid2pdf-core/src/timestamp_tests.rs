@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_util::assert_close;
 
 #[test]
 fn plain_seconds() {
@@ -100,6 +101,6 @@ fn format_negative_and_non_finite_as_zero() {
 fn formatted_times_parse_back() {
     for seconds in [0.0, 0.5, 59.999, 65.5, 3599.999, 3605.125, 100_000.0] {
         let parsed = parse_timestamp(&format_timestamp(seconds)).unwrap();
-        assert!((parsed - seconds).abs() < 1e-9, "{seconds} -> {parsed}");
+        assert_close!(parsed, seconds, 1e-9, "formatted from {seconds}");
     }
 }

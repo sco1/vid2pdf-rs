@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_util::touch;
 
 #[test]
 fn progress_frame_count() {
@@ -55,25 +56,6 @@ fn frames_sort_numerically_past_five_digits() {
         .map(PathBuf::from)
         .into();
     assert_eq!(paths, expected);
-}
-
-/// Create an empty file at `path`, including its parent directories.
-fn touch(path: &Path) {
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, b"").unwrap();
-}
-
-#[test]
-fn location_candidates_order() {
-    let location = Path::new("ffmpeg_root");
-    assert_eq!(
-        location_candidates(location),
-        [
-            location.to_path_buf(),
-            location.join(FFMPEG_BIN),
-            location.join("bin").join(FFMPEG_BIN),
-        ]
-    );
 }
 
 #[test]

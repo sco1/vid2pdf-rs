@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_util::assert_close;
 
 #[test]
 fn typical_output() {
@@ -64,8 +65,7 @@ fn container_length_is_the_last_resort() {
 #[test]
 fn fractional_frame_rate() {
     let info = parse_probe_output("streams.stream.0.avg_frame_rate=\"30000/1001\"\n");
-    let fps = info.fps.unwrap();
-    assert!((fps - 29.97).abs() < 0.001, "{fps}");
+    assert_close!(info.fps.unwrap(), 29.97, 0.001);
 }
 
 #[test]

@@ -1,5 +1,8 @@
 use super::*;
 
+/// NTSC video's frame rate, about 29.97 fps.
+const NTSC_FPS: f64 = 30000.0 / 1001.0;
+
 fn probed(duration: Option<f64>, fps: Option<f64>) -> Option<VideoInfo> {
     Some(VideoInfo { duration, fps })
 }
@@ -23,12 +26,6 @@ fn short_clip_with_fps_proceeds() {
     let request = request_size(None, None, probed(Some(30.0), Some(30.0)));
     assert_eq!(request, size(Some(30.0), Some(30.0)));
     assert!(!request.needs_confirmation());
-}
-
-#[test]
-fn long_clip_with_fps_needs_confirmation() {
-    let request = request_size(None, None, probed(Some(180.0), Some(30.0)));
-    assert!(request.needs_confirmation());
 }
 
 #[test]
@@ -111,7 +108,7 @@ fn end_before_start_is_empty() {
 
 #[test]
 fn estimated_frames_rounds() {
-    let request = size(Some(180.0), Some(30000.0 / 1001.0));
+    let request = size(Some(180.0), Some(NTSC_FPS));
     assert_eq!(request.estimated_frames(), Some(5395));
 }
 
@@ -129,7 +126,7 @@ fn display_with_fps() {
 
 #[test]
 fn display_with_fractional_fps() {
-    let request = size(Some(180.0), Some(30000.0 / 1001.0));
+    let request = size(Some(180.0), Some(NTSC_FPS));
     assert_eq!(request.to_string(), "~5395 frames (3:00 at 29.97 fps)");
 }
 

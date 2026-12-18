@@ -67,5 +67,8 @@ pub fn version() -> &'static str {
 }
 
 #[cfg(test)]
+mod test_util;
+
+#[cfg(test)]
 #[path = "lib_tests.rs"]
 mod tests;

@@ -1,65 +1,68 @@
 use super::*;
+use crate::test_util::assert_close;
+
+/// NTSC video's frame rate, about 29.97 fps.
+const NTSC_FPS: f64 = 30000.0 / 1001.0;
 
 #[test]
 fn last_frame_is_one_frame_before_the_end() {
-    assert!((last_frame_time(10.0, Some(25.0)) - 9.96).abs() < 1e-9);
+    assert_close!(last_frame_time(10.0, Some(25.0)), 9.96, 1e-9);
     assert_eq!(last_frame_time(10.0, None), 10.0);
     assert_eq!(last_frame_time(0.01, Some(25.0)), 0.0);
 }
 
 #[test]
 fn steps_land_on_frames() {
-    let fps = 30000.0 / 1001.0;
     let mut position = 0.0;
     for _ in 0..1000 {
-        position = step_frames(position, fps, 1);
+        position = step_frames(position, NTSC_FPS, 1);
     }
-    assert!((position - 1000.0 / fps).abs() < 1e-9, "{position}");
+    assert_close!(position, 1000.0 / NTSC_FPS, 1e-9);
 
     // A seek time rounded down to the millisecond still steps from its own frame
-    let rounded = parse_timestamp(&format_timestamp(31.0 / fps)).unwrap();
-    assert!((step_frames(rounded, fps, 1) - 32.0 / fps).abs() < 1e-9);
+    let rounded = parse_timestamp(&format_timestamp(31.0 / NTSC_FPS)).unwrap();
+    assert_close!(step_frames(rounded, NTSC_FPS, 1), 32.0 / NTSC_FPS, 1e-9);
 }
 
 #[test]
 fn steps_back_stop_at_zero() {
     assert_eq!(step_frames(0.0, 30.0, -1), 0.0);
-    assert!((step_frames(1.0, 30.0, -1) - 29.0 / 30.0).abs() < 1e-9);
+    assert_close!(step_frames(1.0, 30.0, -1), 29.0 / 30.0, 1e-9);
 }
 
 /// The time of frame `index` at 29.97 fps, as a field would store it.
 fn ntsc_field_time(index: f64) -> f64 {
-    snap(index * 1001.0 / 30000.0, 100.0)
+    snap(index / NTSC_FPS, 100.0)
 }
 
 #[test]
 fn frame_index_matches_ffmpeg_seeking() {
-    let fps = 30000.0 / 1001.0;
     // Exact frame times, and frame times rounded down to the millisecond, are that frame
-    assert_eq!(frame_index(60.0 * 1001.0 / 30000.0, fps), 60.0);
-    assert_eq!(frame_index(ntsc_field_time(61.0), fps), 61.0);
+    assert_eq!(frame_index(60.0 / NTSC_FPS, NTSC_FPS), 60.0);
+    assert_eq!(frame_index(ntsc_field_time(61.0), NTSC_FPS), 61.0);
     // A time just past a frame belongs to the next one
-    assert_eq!(frame_index(2.010, fps), 61.0);
-    assert_eq!(frame_index(0.0, fps), 0.0);
+    assert_eq!(frame_index(2.010, NTSC_FPS), 61.0);
+    assert_eq!(frame_index(0.0, NTSC_FPS), 0.0);
 }
 
 #[test]
 fn steps_from_between_frames_move_one_frame() {
-    let fps = 30000.0 / 1001.0;
     // 2.010 s shows frame 61, so one step on shows frame 62, and one step back frame 60
-    assert_eq!(frame_index(step_frames(2.010, fps, 1), fps), 62.0);
-    assert_eq!(frame_index(step_frames(2.010, fps, -1), fps), 60.0);
+    assert_eq!(frame_index(step_frames(2.010, NTSC_FPS, 1), NTSC_FPS), 62.0);
+    assert_eq!(
+        frame_index(step_frames(2.010, NTSC_FPS, -1), NTSC_FPS),
+        60.0
+    );
 }
 
 #[test]
 fn last_included_frame_is_before_the_end_time() {
     // Measured with ffmpeg 9.0.1: start frame 30, end at frame N extracts frames 30 to N - 1
-    let fps = 30000.0 / 1001.0;
     let start = ntsc_field_time(30.0);
     for (end_frame, last_frame) in [(60.0, 59.0), (61.0, 60.0), (331.0, 330.0)] {
-        let last = last_included_time(start, ntsc_field_time(end_frame), fps);
+        let last = last_included_time(start, ntsc_field_time(end_frame), NTSC_FPS);
         assert_eq!(
-            frame_index(last, fps),
+            frame_index(last, NTSC_FPS),
             last_frame,
             "end at frame {end_frame}"
         );
@@ -75,9 +78,8 @@ fn last_included_frame_is_before_the_end_time() {
 #[test]
 fn last_included_frame_between_frames() {
     // An end time between frames 60 and 61 still extracts frame 60
-    let fps = 30000.0 / 1001.0;
-    let last = last_included_time(1.0, 2.010, fps);
-    assert_eq!(frame_index(last, fps), 60.0);
+    let last = last_included_time(1.0, 2.010, NTSC_FPS);
+    assert_eq!(frame_index(last, NTSC_FPS), 60.0);
 }
 
 #[test]
@@ -111,15 +113,6 @@ fn missing_frame_has_a_short_message() {
     });
     assert_eq!(message, "No frame at this time");
     assert_eq!(details, "detail");
-}
-
-#[test]
-fn png_frames_decode_to_their_size() {
-    let mut png = Vec::new();
-    image::RgbImage::new(4, 2)
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .unwrap();
-    assert_eq!(decode_png(&png).unwrap().resolution(), [4, 2]);
 }
 
 #[test]

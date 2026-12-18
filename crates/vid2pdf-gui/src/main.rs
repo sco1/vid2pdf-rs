@@ -35,3 +35,6 @@ fn main() -> eframe::Result {
 
     eframe::run_native(APP_NAME, options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
 }
+
+#[cfg(test)]
+mod test_util;

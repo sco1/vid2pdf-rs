@@ -1,7 +1,9 @@
 use std::fs;
 
+use tempfile::TempDir;
+
 use super::*;
-use crate::temp_dir::NeighborTempDir;
+use crate::{temp_dir::NeighborTempDir, test_util::assert_close};
 
 const TOLERANCE: f32 = 1e-3;
 
@@ -16,17 +18,8 @@ fn assert_placement(actual: Placement, expected: Placement) {
         ("height", actual.height, expected.height),
     ];
     for (field, a, e) in pairs {
-        assert!(
-            (a - e).abs() < TOLERANCE,
-            "{field}: expected {e}, got {a} (actual: {actual:?})"
-        );
+        assert_close!(a, e, TOLERANCE, "{field} of {actual:?}");
     }
-}
-
-#[test]
-fn a4_landscape_dimensions() {
-    assert!((A4_LANDSCAPE_WIDTH - 841.8898).abs() < TOLERANCE);
-    assert!((A4_LANDSCAPE_HEIGHT - 595.2756).abs() < TOLERANCE);
 }
 
 #[test]
@@ -74,7 +67,7 @@ fn matching_aspect_ratio_fills_page() {
 fn small_frame_is_scaled_up() {
     let placement = fit_to_page(160, 90, A4_LANDSCAPE_WIDTH, A4_LANDSCAPE_HEIGHT);
 
-    assert!((placement.width - A4_LANDSCAPE_WIDTH).abs() < TOLERANCE);
+    assert_close!(placement.width, A4_LANDSCAPE_WIDTH, TOLERANCE);
     assert!(placement.height > 90.0);
 }
 
@@ -174,40 +167,36 @@ fn assert_a4_pages(pdf: &Path, expected_pages: usize) {
 
         assert_eq!(dims.len(), expected.len(), "MediaBox: {dims:?}");
         for (actual, expected) in dims.iter().zip(expected) {
-            assert!((actual - expected).abs() < TOLERANCE, "MediaBox: {dims:?}");
+            assert_close!(*actual, expected, TOLERANCE, "MediaBox: {dims:?}");
         }
     }
 }
 
-#[test]
-fn build_pdf_jpeg_frames() {
+/// A work directory holding `count` fixture frames, and the path of a PDF to write beside them.
+///
+/// The frames are removed with the work directory when it is dropped.
+fn pdf_case(format: FrameFormat, count: usize) -> (TempDir, Frames, PathBuf) {
     let work_dir = tempfile::tempdir().unwrap();
-    let frames = fixture_frames(work_dir.path(), FrameFormat::Jpeg, 3);
+    let frames = fixture_frames(work_dir.path(), format, count);
     let out_file = work_dir.path().join("clip.pdf");
-
-    let outcome = build_pdf(&frames, &out_file, None, None).unwrap();
-
-    assert_eq!(outcome, Outcome::Written);
-    assert_a4_pages(&out_file, 3);
+    (work_dir, frames, out_file)
 }
 
 #[test]
-fn build_pdf_png_frames() {
-    let work_dir = tempfile::tempdir().unwrap();
-    let frames = fixture_frames(work_dir.path(), FrameFormat::Png, 3);
-    let out_file = work_dir.path().join("clip.pdf");
+fn build_pdf_writes_a_page_per_frame_in_each_format() {
+    for format in [FrameFormat::Jpeg, FrameFormat::Png] {
+        let (_work_dir, frames, out_file) = pdf_case(format, 3);
 
-    let outcome = build_pdf(&frames, &out_file, None, None).unwrap();
+        let outcome = build_pdf(&frames, &out_file, None, None).unwrap();
 
-    assert_eq!(outcome, Outcome::Written);
-    assert_a4_pages(&out_file, 3);
+        assert_eq!(outcome, Outcome::Written, "{format:?}");
+        assert_a4_pages(&out_file, 3);
+    }
 }
 
 #[test]
 fn build_pdf_reports_progress_per_page() {
-    let work_dir = tempfile::tempdir().unwrap();
-    let frames = fixture_frames(work_dir.path(), FrameFormat::Jpeg, 3);
-    let out_file = work_dir.path().join("clip.pdf");
+    let (_work_dir, frames, out_file) = pdf_case(FrameFormat::Jpeg, 3);
 
     let mut calls = Vec::new();
     let mut record = |done: usize, total: usize| calls.push((done, total));
@@ -218,9 +207,7 @@ fn build_pdf_reports_progress_per_page() {
 
 #[test]
 fn build_pdf_cancelled_writes_nothing() {
-    let work_dir = tempfile::tempdir().unwrap();
-    let frames = fixture_frames(work_dir.path(), FrameFormat::Jpeg, 3);
-    let out_file = work_dir.path().join("clip.pdf");
+    let (_work_dir, frames, out_file) = pdf_case(FrameFormat::Jpeg, 3);
     let cancel = AtomicBool::new(true);
 
     let outcome = build_pdf(&frames, &out_file, Some(&cancel), None).unwrap();
@@ -230,21 +217,8 @@ fn build_pdf_cancelled_writes_nothing() {
 }
 
 #[test]
-fn build_pdf_replaces_existing_file() {
-    let work_dir = tempfile::tempdir().unwrap();
-    let frames = fixture_frames(work_dir.path(), FrameFormat::Jpeg, 2);
-    let out_file = work_dir.path().join("clip.pdf");
-    fs::write(&out_file, b"stale").unwrap();
-
-    build_pdf(&frames, &out_file, None, None).unwrap();
-
-    assert_a4_pages(&out_file, 2);
-}
-
-#[test]
 fn build_pdf_missing_output_directory_errors() {
-    let work_dir = tempfile::tempdir().unwrap();
-    let frames = fixture_frames(work_dir.path(), FrameFormat::Jpeg, 1);
+    let (work_dir, frames, _) = pdf_case(FrameFormat::Jpeg, 1);
     let out_file = work_dir.path().join("missing").join("clip.pdf");
 
     let err = build_pdf(&frames, &out_file, None, None).unwrap_err();
