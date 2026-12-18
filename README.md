@@ -32,7 +32,7 @@ Installations from source using `cargo install` are built locally and are not af
 Install a tagged release from the GitHub repository:
 
 ```shell
-cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v1.0.0 vid2pdf-cli
+cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v1.1.0 vid2pdf-cli
 ```
 
 You can confirm proper installation via the `vid2pdf` CLI:
@@ -77,7 +77,7 @@ Options:
 Install a tagged release from the GitHub repository:
 
 ```shell
-cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v1.0.0 vid2pdf-gui
+cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v1.1.0 vid2pdf-gui
 ```
 
 <p align="center" width="100%">
