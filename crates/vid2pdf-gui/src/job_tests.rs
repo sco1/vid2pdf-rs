@@ -9,7 +9,7 @@ fn missing_source_fails_without_starting_ffmpeg() {
         source: Path::new("no-such-video.mp4").into(),
         out_file: "no-such-video.pdf".into(),
         options: ExtractOptions::default(),
-        estimated_frames: None,
+        size: RequestSize::new(&ExtractOptions::default(), None),
     };
     let cancel = AtomicBool::new(false);
 

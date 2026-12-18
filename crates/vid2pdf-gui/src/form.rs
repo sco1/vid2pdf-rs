@@ -99,13 +99,13 @@ impl ConversionForm {
             ffmpeg: ffmpeg.to_path_buf(),
             source: source.clone(),
             out_file: output_path(source, None).ok()?,
-            estimated_frames: RequestSize::new(&options, self.info).estimated_frames(),
+            size: RequestSize::new(&options, self.info),
             options,
         })
     }
 
     /// The size of the current request, as estimated from the probed video.
-    pub fn request_size(&self) -> RequestSize {
+    fn request_size(&self) -> RequestSize {
         RequestSize::new(&self.options(), self.info)
     }
 

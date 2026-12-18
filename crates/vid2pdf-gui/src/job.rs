@@ -9,7 +9,7 @@ use std::{
 };
 
 use eframe::egui;
-use vid2pdf_core::{ExtractOptions, Extraction, Outcome, build_pdf, extract_frames};
+use vid2pdf_core::{ExtractOptions, Extraction, Outcome, RequestSize, build_pdf, extract_frames};
 
 use crate::report::ErrorReport;
 
@@ -24,8 +24,8 @@ pub struct JobRequest {
     pub out_file: PathBuf,
     /// What to extract.
     pub options: ExtractOptions,
-    /// Expected number of frames, if known, for the extraction progress bar.
-    pub estimated_frames: Option<u64>,
+    /// Estimated size, for the confirmation prompt and the extraction progress bar.
+    pub size: RequestSize,
 }
 
 /// Conversion pipeline progress status.
@@ -73,7 +73,7 @@ impl Job {
     pub fn start(request: JobRequest, ctx: egui::Context) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
         let (sender, receiver) = mpsc::channel();
-        let estimated_frames = request.estimated_frames;
+        let estimated_frames = request.size.estimated_frames();
 
         let worker_cancel = Arc::clone(&cancel);
         let handle = thread::spawn(move || {

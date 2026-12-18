@@ -124,7 +124,7 @@ impl App {
     /// Start `request`, first asking for confirmation if it is large or would replace a file.
     fn request_conversion(&mut self, request: JobRequest, ctx: &egui::Context) {
         let mut reasons = Vec::new();
-        let size = self.form.request_size();
+        let size = request.size;
         if size.needs_confirmation() {
             reasons.push(format!("This will extract {size}."));
         }
