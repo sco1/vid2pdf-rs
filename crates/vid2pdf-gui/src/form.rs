@@ -1,11 +1,13 @@
+mod validate;
+
 use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use vid2pdf_core::{
-    ExtractOptions, FrameFormat, RequestSize, VideoInfo, format_duration, output_path,
-    parse_timestamp, probe_video,
+    ExtractOptions, FrameFormat, RequestSize, VideoInfo, format_duration, output_path, probe_video,
 };
 
+use self::validate::{TIME_HELP, non_blank, time_error};
 use crate::{job::JobRequest, layout::centered_row, preview::Preview, task::Task};
 
 /// Video file extensions offered by the browse dialog.
@@ -18,17 +20,6 @@ const GENERATE_BUTTON_SIZE: egui::Vec2 = egui::vec2(180.0, 36.0);
 
 /// Width of the Start and End fields; ample for timestamps such as `1:23:45.678`.
 const TIME_FIELD_WIDTH: f32 = 140.0;
-
-/// Shown when a time is not in a supported form.
-const TIME_FORMAT_ERROR: &str = "Use [HH:]MM:SS[.m] or decimal seconds";
-
-/// Explains the accepted time forms.
-const TIME_HELP: &str = "ffmpeg supports two types of syntax for expressing time duration:
-
-* [HH:]MM:SS[.m...]
-* S+[.m...]
-
-For example, to specify 1 minute & 5.5 seconds, you can use 01:05.5 or 65.5";
 
 /// The conversion request being edited: source video, time span and frame format.
 #[derive(Default)]
@@ -301,26 +292,6 @@ fn time_field(ui: &mut egui::Ui, text: &mut String, hint: &str) {
     // Sized explicitly: a grid cell would otherwise cap the field at its column's previous width
     let size = egui::vec2(TIME_FIELD_WIDTH, ui.spacing().interact_size.y);
     ui.add_sized(size, egui::TextEdit::singleline(text).hint_text(hint));
-}
-
-/// The first problem with a pair of typed times, if any; blank times are valid.
-fn time_error(start: &str, end: &str) -> Option<&'static str> {
-    let parse = |text: &str| match non_blank(text) {
-        None => Ok(None),
-        Some(text) => parse_timestamp(&text).map(Some).ok_or(TIME_FORMAT_ERROR),
-    };
-
-    match (parse(start), parse(end)) {
-        (Err(error), _) | (_, Err(error)) => Some(error),
-        (Ok(Some(start)), Ok(Some(end))) if end <= start => Some("End must be after Start"),
-        _ => None,
-    }
-}
-
-/// `text` trimmed, or `None` if it is blank.
-fn non_blank(text: &str) -> Option<String> {
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_owned())
 }
 
 /// Display name of a frame format.
