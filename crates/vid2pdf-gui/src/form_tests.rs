@@ -40,13 +40,6 @@ fn options_trim_times_and_treat_blank_as_unset() {
     );
 }
 
-#[test]
-fn durations_format_as_clock_time() {
-    assert_eq!(format_duration(65.4), "1:05");
-    assert_eq!(format_duration(3605.0), "1:00:05");
-    assert_eq!(format_duration(0.0), "0:00");
-}
-
 /// A form with a source video whose probe is still running, and the sender that finishes it.
 fn form_probing() -> (ConversionForm, mpsc::Sender<Option<VideoInfo>>) {
     let (sender, receiver) = mpsc::channel();

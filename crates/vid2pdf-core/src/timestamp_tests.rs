@@ -98,6 +98,26 @@ fn format_negative_and_non_finite_as_zero() {
 }
 
 #[test]
+fn durations_round_to_whole_seconds() {
+    assert_eq!(format_duration(0.0), "0:00");
+    assert_eq!(format_duration(65.4), "1:05");
+    assert_eq!(format_duration(59.5), "1:00");
+}
+
+#[test]
+fn durations_show_hours_from_one_hour() {
+    assert_eq!(format_duration(3599.0), "59:59");
+    assert_eq!(format_duration(3605.0), "1:00:05");
+}
+
+#[test]
+fn negative_and_nan_durations_format_as_zero() {
+    for seconds in [-5.0, f64::NAN] {
+        assert_eq!(format_duration(seconds), "0:00", "{seconds}");
+    }
+}
+
+#[test]
 fn formatted_times_parse_back() {
     for seconds in [0.0, 0.5, 59.999, 65.5, 3599.999, 3605.125, 100_000.0] {
         let parsed = parse_timestamp(&format_timestamp(seconds)).unwrap();

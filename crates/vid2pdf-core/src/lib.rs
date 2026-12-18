@@ -59,7 +59,7 @@ pub use pdf::{Outcome, build_pdf, output_path};
 pub use preview::grab_frame;
 pub use probe::{VideoInfo, probe_video};
 pub use size_check::{MAX_FRAMES, MAX_SPAN_SECONDS, RequestSize, estimate_request};
-pub use timestamp::{format_timestamp, parse_timestamp};
+pub use timestamp::{format_duration, format_timestamp, parse_timestamp};
 
 /// Library version declared in `Cargo.toml`.
 pub fn version() -> &'static str {

@@ -6,7 +6,8 @@ use std::{
 
 use eframe::egui;
 use vid2pdf_core::{
-    ExtractOptions, FrameFormat, RequestSize, VideoInfo, output_path, parse_timestamp, probe_video,
+    ExtractOptions, FrameFormat, RequestSize, VideoInfo, format_duration, output_path,
+    parse_timestamp, probe_video,
 };
 
 use crate::{job::JobRequest, layout::centered_row, preview::Preview};
@@ -344,17 +345,6 @@ fn format_name(format: FrameFormat) -> &'static str {
     match format {
         FrameFormat::Jpeg => "JPEG",
         FrameFormat::Png => "PNG",
-    }
-}
-
-/// Format seconds as `M:SS`, or `H:MM:SS` from one hour, rounding to the nearest second.
-fn format_duration(seconds: f64) -> String {
-    let total = seconds.round() as u64;
-    let (hours, minutes, seconds) = (total / 3600, (total / 60) % 60, total % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
     }
 }
 

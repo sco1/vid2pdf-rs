@@ -3,7 +3,7 @@ use std::{fmt, path::Path};
 use crate::{
     ffmpeg::ExtractOptions,
     probe::{VideoInfo, probe_video},
-    timestamp::parse_timestamp,
+    timestamp::{format_duration, parse_timestamp},
 };
 
 /// Estimated frame count above which a request needs confirmation.
@@ -90,10 +90,10 @@ impl fmt::Display for RequestSize {
                 f,
                 "~{} frames ({} at {} fps)",
                 (span * fps).round() as u64,
-                format_clock(span),
+                format_duration(span),
                 format_fps(fps)
             ),
-            (Some(span), None) => write!(f, "a {} span", format_clock(span)),
+            (Some(span), None) => write!(f, "a {} span", format_duration(span)),
             (None, _) => write!(f, "an unknown number of frames"),
         }
     }
@@ -140,17 +140,6 @@ fn requested_span(start: Option<&str>, end: Option<&str>, duration: Option<f64>)
     let end = duration.map_or(end, |d| end.min(d));
 
     Some((end - start).max(0.0))
-}
-
-/// Format seconds as `M:SS`, or `H:MM:SS` from one hour, rounding to the nearest second.
-fn format_clock(seconds: f64) -> String {
-    let total = seconds.round() as u64;
-    let (hours, minutes, seconds) = (total / 3600, (total / 60) % 60, total % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
 }
 
 /// Format a frame rate without decimals when it is whole, e.g. `30`, otherwise as `29.97`.
