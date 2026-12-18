@@ -43,6 +43,7 @@
 //! # Ok::<(), vid2pdf_core::Error>(())
 //! ```
 
+mod cancel;
 mod error;
 mod ffmpeg;
 mod pdf;

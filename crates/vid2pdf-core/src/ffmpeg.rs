@@ -5,13 +5,14 @@ use std::{
     io::{self, BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Child, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
     thread,
 };
 
 use crate::{
+    cancel::is_cancelled,
     error::{Error, FfmpegOrigin, Result},
-    process::command,
+    process::{FFMPEG_QUIET_ARGS, check_ffmpeg_output, command, launch_error, require_source},
     temp_dir::NeighborTempDir,
 };
 
@@ -289,16 +290,11 @@ pub fn extract_frames(
     cancel: Option<&AtomicBool>,
     mut on_progress: Option<&mut dyn FnMut(u64)>,
 ) -> Result<Extraction> {
-    let is_cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
-
-    if !source.is_file() {
-        return Err(Error::SourceNotFound(source.to_path_buf()));
-    }
-
+    require_source(source)?;
     let tmpdir = NeighborTempDir::create_beside(source)?;
 
     let mut cmd = command(ffmpeg_exe);
-    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
+    cmd.args(FFMPEG_QUIET_ARGS);
     cmd.args(["-progress", "pipe:1"]);
     if let Some(start) = &opts.start {
         cmd.args(["-ss", start]);
@@ -321,17 +317,14 @@ pub fn extract_frames(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|source| Error::FfmpegLaunch {
-            path: ffmpeg_exe.to_path_buf(),
-            source,
-        })?;
+        .map_err(launch_error(ffmpeg_exe))?;
 
     // Drain stderr concurrently so ffmpeg cannot block on a full pipe while stdout is being read
     let stderr = child.stderr.take().ok_or_else(missing_pipe("stderr"))?;
     let stderr_reader = thread::spawn(move || read_lossy(stderr));
 
-    let progress = follow_progress(&mut child, &is_cancelled, &mut on_progress);
-    if progress.is_err() || is_cancelled() {
+    let progress = follow_progress(&mut child, cancel, &mut on_progress);
+    if progress.is_err() || is_cancelled(cancel) {
         // Stop ffmpeg before the temporary directory is removed; it may already have exited
         let _ = child.kill();
     }
@@ -342,7 +335,7 @@ pub fn extract_frames(
     let stderr = stderr_reader.join().unwrap_or_default();
     progress?;
 
-    if is_cancelled() {
+    if is_cancelled(cancel) {
         return Ok(Extraction::Cancelled);
     }
 
@@ -351,15 +344,7 @@ pub fn extract_frames(
         .map_err(Error::io("failed to list extracted frames"))?;
     sort_frames(&mut paths);
 
-    // An empty output is reported as such even if ffmpeg failed, since ffmpeg exits with an error
-    // when, e.g., the start time is past the end of the video
-    let stderr = stderr.trim().to_owned();
-    if paths.is_empty() {
-        return Err(Error::NoFramesExtracted { stderr });
-    }
-    if !status.success() {
-        return Err(Error::FfmpegFailed { status, stderr });
-    }
+    check_ffmpeg_output(!paths.is_empty(), status, &stderr)?;
 
     Ok(Extraction::Complete(Frames {
         dir: tmpdir,
@@ -368,17 +353,17 @@ pub fn extract_frames(
     }))
 }
 
-/// Read ffmpeg's `-progress` output from its stdout until it exits or `is_cancelled` returns true,
+/// Read ffmpeg's `-progress` output from its stdout until it exits or `cancel` is set,
 /// reporting each running frame count to `on_progress`.
 fn follow_progress(
     child: &mut Child,
-    is_cancelled: &dyn Fn() -> bool,
+    cancel: Option<&AtomicBool>,
     on_progress: &mut Option<&mut dyn FnMut(u64)>,
 ) -> Result<()> {
     let stdout = child.stdout.take().ok_or_else(missing_pipe("stdout"))?;
 
     for line in BufReader::new(stdout).lines() {
-        if is_cancelled() {
+        if is_cancelled(cancel) {
             break;
         }
         let line = line.map_err(Error::io("failed to read ffmpeg progress"))?;

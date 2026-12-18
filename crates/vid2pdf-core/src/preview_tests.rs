@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use super::*;
-use crate::test_util::touch;
+use crate::{error::Error, test_util::touch};
 
 #[test]
 fn seeks_before_the_input_as_extraction_does() {

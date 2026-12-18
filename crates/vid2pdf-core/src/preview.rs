@@ -1,8 +1,8 @@
 use std::{ffi::OsString, path::Path, process::Stdio};
 
 use crate::{
-    error::{Error, Result},
-    process::command,
+    error::Result,
+    process::{FFMPEG_QUIET_ARGS, check_ffmpeg_output, command, launch_error, require_source},
 };
 
 /// ffmpeg arguments that write the frame of `source` at `time` to stdout as a PNG.
@@ -12,16 +12,11 @@ fn grab_args(source: &Path, time: &str, max_edge: u32) -> Vec<OsString> {
         "scale='min(iw,{max_edge})':'min(ih,{max_edge})':force_original_aspect_ratio=decrease"
     );
 
-    let mut args: Vec<OsString> = [
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-nostdin",
-        "-ss",
-        time,
-    ]
-    .map(OsString::from)
-    .into();
+    let mut args: Vec<OsString> = FFMPEG_QUIET_ARGS
+        .iter()
+        .chain(&["-ss", time])
+        .map(OsString::from)
+        .collect();
     args.push("-i".into());
     args.push(source.into());
     args.extend(
@@ -75,31 +70,25 @@ fn grab_args(source: &Path, time: &str, max_edge: u32) -> Vec<OsString> {
 /// cannot be started, [`Error::NoFramesExtracted`] if there is no frame at `time`, e.g. because it
 /// is past the end of the video, or [`Error::FfmpegFailed`] if ffmpeg otherwise exits with an
 /// error.
+///
+/// [`Error::SourceNotFound`]: crate::Error::SourceNotFound
+/// [`Error::FfmpegLaunch`]: crate::Error::FfmpegLaunch
+/// [`Error::NoFramesExtracted`]: crate::Error::NoFramesExtracted
+/// [`Error::FfmpegFailed`]: crate::Error::FfmpegFailed
 pub fn grab_frame(ffmpeg_exe: &Path, source: &Path, time: &str, max_edge: u32) -> Result<Vec<u8>> {
-    if !source.is_file() {
-        return Err(Error::SourceNotFound(source.to_path_buf()));
-    }
+    require_source(source)?;
 
     let output = command(ffmpeg_exe)
         .args(grab_args(source, time, max_edge))
         .stdin(Stdio::null())
         .output()
-        .map_err(|source| Error::FfmpegLaunch {
-            path: ffmpeg_exe.to_path_buf(),
-            source,
-        })?;
+        .map_err(launch_error(ffmpeg_exe))?;
 
-    // An empty output is reported as such even if ffmpeg failed, matching extract_frames
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    if output.stdout.is_empty() {
-        return Err(Error::NoFramesExtracted { stderr });
-    }
-    if !output.status.success() {
-        return Err(Error::FfmpegFailed {
-            status: output.status,
-            stderr,
-        });
-    }
+    check_ffmpeg_output(
+        !output.stdout.is_empty(),
+        output.status,
+        &String::from_utf8_lossy(&output.stderr),
+    )?;
     Ok(output.stdout)
 }
 
