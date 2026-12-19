@@ -39,11 +39,11 @@ $ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked --package vid2pdf-core
 ```
 
 ### README Content
-The CLI help text in the [README](./README.md) is generated with [cog](https://cog.readthedocs.io/en/latest/) from the CLI's `--help` output. If you change the CLI's arguments or help text, regenerate it:
+The CLI help text in the [README](./README.md) and the [PyPI README](./PYPI_README.md) is generated with [cog](https://cog.readthedocs.io/en/latest/) from the CLI's `--help` output. If you change the CLI's arguments or help text, regenerate it:
 
 ```bash
 $ pip install cogapp
-$ cog -r README.md
+$ cog -r README.md PYPI_README.md
 ```
 
 ## Testing
