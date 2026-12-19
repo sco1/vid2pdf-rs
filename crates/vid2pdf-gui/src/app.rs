@@ -8,7 +8,61 @@ use crate::{
     job::{Job, JobRequest, JobResult, Progress},
     layout::centered_row,
     settings::Settings,
+    theme,
 };
+
+/// Vertical space between cards in the conversion panel, in points.
+const CARD_GAP: f32 = 8.0;
+
+/// Starting width of the panel holding the conversion form; the preview takes the rest.
+const CONVERSION_PANEL_WIDTH: f32 = 560.0;
+
+/// Widths the conversion panel can be resized to.
+const CONVERSION_PANEL_WIDTH_RANGE: std::ops::RangeInclusive<f32> = 460.0..=760.0;
+
+/// Height of the status area when the form leaves no room for more, e.g. in a short window.
+const MIN_STATUS_HEIGHT: f32 = 80.0;
+
+/// A progress bar for `job`, with a button to cancel it.
+fn job_progress(ui: &mut egui::Ui, job: &Job) {
+    let bar = match job.progress() {
+        Progress::Starting => egui::ProgressBar::new(0.0)
+            .text("Starting ffmpeg…")
+            .animate(true),
+        Progress::Extracting { frames } => match job.estimated_frames().filter(|&t| t > 0) {
+            Some(total) => egui::ProgressBar::new((frames as f32 / total as f32).min(1.0))
+                .text(format!("Extracting frames: {frames} of {total}")),
+            None => egui::ProgressBar::new(0.0)
+                .text(format!("Extracting frames: {frames}"))
+                .animate(true),
+        },
+        Progress::Building { done, total } if done < total => {
+            egui::ProgressBar::new(done as f32 / total as f32)
+                .text(format!("Building PDF: page {done} of {total}"))
+        }
+        Progress::Building { .. } => egui::ProgressBar::new(1.0)
+            .text("Writing PDF…")
+            .animate(true),
+    };
+
+    ui.add(bar);
+    centered_row(ui, "job_controls", |ui| {
+        if job.is_cancelling() {
+            ui.spinner();
+            ui.label("Cancelling…");
+        } else if ui.button("Cancel").clicked() {
+            job.cancel();
+        }
+    });
+}
+
+/// Prompt the user for the ffmpeg executable location.
+fn pick_ffmpeg() -> Option<PathBuf> {
+    let dialog = rfd::FileDialog::new().set_title("Locate ffmpeg");
+    #[cfg(windows)]
+    let dialog = dialog.add_filter("ffmpeg", &["exe"]);
+    dialog.pick_file()
+}
 
 /// Outcome of the latest attempt to locate ffmpeg.
 enum FfmpegStatus {
@@ -57,8 +111,9 @@ pub struct App {
 }
 
 impl App {
-    /// Restore saved settings and locate ffmpeg.
+    /// Apply the theme, restore saved settings and locate ffmpeg.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::apply(&cc.egui_ctx);
         let settings = Settings::load(cc.storage);
         let ffmpeg = FfmpegStatus::resolve(&settings);
         Self {
@@ -74,7 +129,7 @@ impl App {
     /// Start `request`, first asking for confirmation if it is large or would replace a file.
     fn request_conversion(&mut self, request: JobRequest, ctx: &egui::Context) {
         let mut reasons = Vec::new();
-        let size = self.form.request_size();
+        let size = request.size;
         if size.needs_confirmation() {
             reasons.push(format!("This will extract {size}."));
         }
@@ -233,30 +288,55 @@ impl eframe::App for App {
         self.poll_job();
         let ctx = ui.ctx().clone();
 
+        // Toggle between light/dark mode for debug builds
+        #[cfg(debug_assertions)]
+        theme::toggle_on_shortcut(&ctx);
+
+        let idle = self.job.is_none();
+        // Build the conversion panel first so the preview panel reflects the current form state
+        egui::Panel::left("conversion")
+            .resizable(true)
+            .default_size(CONVERSION_PANEL_WIDTH)
+            .size_range(CONVERSION_PANEL_WIDTH_RANGE)
+            .frame(theme::side_panel_frame(ui.style()))
+            .show(ui, |ui| {
+                // Scroll when the window is too short for the form
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        theme::card(ui, |ui| {
+                            ui.add_enabled_ui(idle, |ui| self.ffmpeg_section(ui));
+                        });
+                        ui.add_space(CARD_GAP);
+
+                        let requested = theme::card(ui, |ui| {
+                            ui.add_enabled_ui(idle, |ui| self.form.ui(ui, self.ffmpeg.path()))
+                                .inner
+                        })
+                        .inner;
+                        if let Some(request) = requested {
+                            self.request_conversion(request, &ctx);
+                        }
+                        ui.add_space(CARD_GAP);
+
+                        // The status card fills the remaining height, so the space at the bottom
+                        // has meaning even if there's no output yet
+                        theme::filling_card(ui, MIN_STATUS_HEIGHT, |ui| self.status_section(ui));
+                    });
+            });
+
         egui::CentralPanel::default().show(ui, |ui| {
-            let idle = self.job.is_none();
-            ui.add_enabled_ui(idle, |ui| self.ffmpeg_section(ui));
-
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            let requested = ui
-                .add_enabled_ui(idle, |ui| self.form.ui(ui, self.ffmpeg.path()))
-                .inner;
-            if let Some(request) = requested {
-                self.request_conversion(request, &ctx);
-            }
-
-            ui.add_space(8.0);
-            // Bordered and filling the rest of the window, so the area reads as reserved for status
-            egui::Frame::group(ui.style()).show(ui, |ui| {
-                ui.set_min_size(ui.available_size());
-                self.status_section(ui);
+            theme::filling_card(ui, 0.0, |ui| {
+                ui.add_enabled_ui(idle, |ui| self.form.preview_ui(ui, self.ffmpeg.path()));
             });
         });
 
         self.confirmation_dialog(&ctx);
+    }
+
+    /// Start each launch with the default size & position
+    fn persist_egui_memory(&self) -> bool {
+        false
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
@@ -269,45 +349,4 @@ impl eframe::App for App {
             job.cancel_and_wait();
         }
     }
-}
-
-/// A progress bar for `job`, with a button to cancel it.
-fn job_progress(ui: &mut egui::Ui, job: &Job) {
-    let bar = match job.progress() {
-        Progress::Starting => egui::ProgressBar::new(0.0)
-            .text("Starting ffmpeg…")
-            .animate(true),
-        Progress::Extracting { frames } => match job.estimated_frames().filter(|&t| t > 0) {
-            Some(total) => egui::ProgressBar::new((frames as f32 / total as f32).min(1.0))
-                .text(format!("Extracting frames: {frames} of {total}")),
-            None => egui::ProgressBar::new(0.0)
-                .text(format!("Extracting frames: {frames}"))
-                .animate(true),
-        },
-        Progress::Building { done, total } if done < total => {
-            egui::ProgressBar::new(done as f32 / total as f32)
-                .text(format!("Building PDF: page {done} of {total}"))
-        }
-        Progress::Building { .. } => egui::ProgressBar::new(1.0)
-            .text("Writing PDF…")
-            .animate(true),
-    };
-
-    ui.add(bar);
-    centered_row(ui, "job_controls", |ui| {
-        if job.is_cancelling() {
-            ui.spinner();
-            ui.label("Cancelling…");
-        } else if ui.button("Cancel").clicked() {
-            job.cancel();
-        }
-    });
-}
-
-/// Ask the user for the ffmpeg executable.
-fn pick_ffmpeg() -> Option<PathBuf> {
-    let dialog = rfd::FileDialog::new().set_title("Locate ffmpeg");
-    #[cfg(windows)]
-    let dialog = dialog.add_filter("ffmpeg", &["exe"]);
-    dialog.pick_file()
 }

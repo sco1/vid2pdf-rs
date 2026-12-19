@@ -3,7 +3,7 @@ use std::{fmt, path::Path};
 use crate::{
     ffmpeg::ExtractOptions,
     probe::{VideoInfo, probe_video},
-    timestamp::parse_timestamp,
+    timestamp::{format_duration, parse_timestamp},
 };
 
 /// Estimated frame count above which a request needs confirmation.
@@ -71,30 +71,30 @@ impl RequestSize {
 
     /// Whether the request is large enough that it should be confirmed before extracting.
     ///
-    /// * If the frame rate is known, when the estimated frame count exceeds [`MAX_FRAMES`].
+    /// * If the frame rate is known, when [`estimated_frames`](Self::estimated_frames) exceeds
+    ///   [`MAX_FRAMES`].
     /// * Otherwise, when the span exceeds [`MAX_SPAN_SECONDS`].
     /// * If the span is unknown, never.
     pub fn needs_confirmation(&self) -> bool {
-        match (self.span_seconds, self.fps) {
-            (Some(span), Some(fps)) => span * fps > MAX_FRAMES as f64,
-            (Some(span), None) => span > MAX_SPAN_SECONDS,
-            (None, _) => false,
+        match (self.estimated_frames(), self.span_seconds) {
+            (Some(frames), _) => frames > MAX_FRAMES,
+            (None, Some(span)) => span > MAX_SPAN_SECONDS,
+            (None, None) => false,
         }
     }
 }
 
 impl fmt::Display for RequestSize {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match (self.span_seconds, self.fps) {
-            (Some(span), Some(fps)) => write!(
+        match (self.span_seconds, self.fps, self.estimated_frames()) {
+            (Some(span), Some(fps), Some(frames)) => write!(
                 f,
-                "~{} frames ({} at {} fps)",
-                (span * fps).round() as u64,
-                format_clock(span),
+                "~{frames} frames ({} at {} fps)",
+                format_duration(span),
                 format_fps(fps)
             ),
-            (Some(span), None) => write!(f, "a {} span", format_clock(span)),
-            (None, _) => write!(f, "an unknown number of frames"),
+            (Some(span), _, _) => write!(f, "a {} span", format_duration(span)),
+            (None, _, _) => write!(f, "an unknown number of frames"),
         }
     }
 }
@@ -140,17 +140,6 @@ fn requested_span(start: Option<&str>, end: Option<&str>, duration: Option<f64>)
     let end = duration.map_or(end, |d| end.min(d));
 
     Some((end - start).max(0.0))
-}
-
-/// Format seconds as `M:SS`, or `H:MM:SS` from one hour, rounding to the nearest second.
-fn format_clock(seconds: f64) -> String {
-    let total = seconds.round() as u64;
-    let (hours, minutes, seconds) = (total / 3600, (total / 60) % 60, total % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
 }
 
 /// Format a frame rate without decimals when it is whole, e.g. `30`, otherwise as `29.97`.

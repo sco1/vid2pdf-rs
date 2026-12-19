@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::process::command;
+use crate::{process::command, timestamp::parse_timestamp};
 
 const FFPROBE_BIN: &str = if cfg!(windows) {
     "ffprobe.exe"
@@ -15,18 +15,24 @@ const FFPROBE_BIN: &str = if cfg!(windows) {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct VideoInfo {
-    /// Container duration, in seconds.
+    /// Length of the first video stream, in seconds.
     pub duration: Option<f64>,
     /// Average frame rate of the first video stream, in frames per second.
     pub fps: Option<f64>,
 }
 
-/// Probe `source` for its duration and frame rate using ffprobe.
+/// Probe `source` for the length and frame rate of its first video stream using ffprobe.
 ///
 /// ffprobe ships with ffmpeg, so it is expected in the same directory as `ffmpeg_exe`. A bare name
 /// is assumed to be a `PATH` entry, and ffprobe will be looked up on the system `PATH` as well.
 ///
-/// This blocks while ffprobe runs, which should be brief as only the file's headers are read.
+/// Video duration is determined according to the following precedence:
+///   1. The video stream's length
+///   2. The video stream's `DURATION` tag, e.g. MKV and WebM
+///   3. The container's length; this may run past the last frame, e.g. when the audio is longer
+///      than the video
+///
+/// Blocks while ffprobe runs. Probing should be brief, as only the file's headers are read.
 ///
 /// Returns `None` if ffprobe cannot be run or exits unsuccessfully, e.g. because it is missing or
 /// `source` is not a media file.
@@ -47,9 +53,18 @@ pub struct VideoInfo {
 pub fn probe_video(ffmpeg_exe: &Path, source: &Path) -> Option<VideoInfo> {
     let ffprobe = ffmpeg_exe.with_file_name(FFPROBE_BIN);
     let output = command(ffprobe)
-        .args(["-v", "error", "-select_streams", "v:0"])
-        .args(["-show_entries", "stream=avg_frame_rate:format=duration"])
-        .args(["-of", "default=noprint_wrappers=1"])
+        // Log only errors, hiding the version banner and warnings about the file
+        .args(["-v", "error"])
+        // Report only the first video stream; the container's entries are reported regardless
+        .args(["-select_streams", "v:0"])
+        // From the first video stream: average frame rate, length, and DURATION tag
+        // From the container: length
+        .args([
+            "-show_entries",
+            "stream=avg_frame_rate,duration:stream_tags=DURATION:format=duration",
+        ])
+        // Flat output names each value by section, so we can tell the stream and container apart
+        .args(["-of", "flat"])
         .arg(source)
         .output()
         .ok()?;
@@ -60,24 +75,39 @@ pub fn probe_video(ffmpeg_exe: &Path, source: &Path) -> Option<VideoInfo> {
     Some(parse_probe_output(&String::from_utf8_lossy(&output.stdout)))
 }
 
-/// Parse ffprobe's `key=value` output into [`VideoInfo`].
+/// Parse ffprobe's flat output, e.g. `streams.stream.0.duration="12.5"`, into [`VideoInfo`].
 ///
 /// Unknown keys are ignored, and values ffprobe reports as unknown (`N/A`, or a `0/0` frame rate)
 /// become `None`.
+///
+/// Video duration is determined according to the following precedence:
+///   1. The video stream's length
+///   2. The video stream's `DURATION` tag, e.g. MKV and WebM
+///   3. The container's length
 fn parse_probe_output(output: &str) -> VideoInfo {
-    let mut info = VideoInfo {
-        duration: None,
-        fps: None,
-    };
+    let (mut stream, mut tag, mut container, mut fps) = (None, None, None, None);
 
     for line in output.lines() {
-        match line.trim().split_once('=') {
-            Some(("duration", value)) => info.duration = parse_positive(value),
-            Some(("avg_frame_rate", value)) => info.fps = parse_rate(value),
+        let Some((key, value)) = line.trim().split_once('=') else {
+            continue;
+        };
+        let value = value.trim_matches('"');
+        match key {
+            "streams.stream.0.avg_frame_rate" => fps = parse_rate(value),
+            "streams.stream.0.duration" => stream = parse_positive(value),
+            "format.duration" => container = parse_positive(value),
+            // Tag names keep the case the file gives them
+            key if key.eq_ignore_ascii_case("streams.stream.0.tags.DURATION") => {
+                tag = parse_timestamp(value).filter(|seconds| *seconds > 0.0);
+            }
             _ => {}
         }
     }
-    info
+
+    VideoInfo {
+        duration: stream.or(tag).or(container),
+        fps,
+    }
 }
 
 /// Parse a frame rate given as a fraction, e.g. `30000/1001`.

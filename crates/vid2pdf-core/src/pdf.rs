@@ -1,7 +1,7 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
 };
 
 use krilla::{
@@ -12,6 +12,7 @@ use krilla::{
 };
 
 use crate::{
+    cancel::is_cancelled,
     error::{Error, Result},
     ffmpeg::{FrameFormat, Frames},
 };
@@ -133,12 +134,11 @@ pub fn build_pdf(
     cancel: Option<&AtomicBool>,
     mut on_progress: Option<&mut dyn FnMut(usize, usize)>,
 ) -> Result<Outcome> {
-    let is_cancelled = || cancel.is_some_and(|c| c.load(Ordering::Relaxed));
     let total_frames = frames.paths().len();
     let mut out_pdf = Document::new();
 
     for (idx, img_path) in frames.paths().iter().enumerate() {
-        if is_cancelled() {
+        if is_cancelled(cancel) {
             return Ok(Outcome::Cancelled);
         }
 
@@ -148,11 +148,10 @@ pub fn build_pdf(
 
         let page_settings = PageSettings::from_wh(A4_LANDSCAPE_WIDTH, A4_LANDSCAPE_HEIGHT)
             .expect("A4 page dimensions are positive constants");
-        let draw_size =
-            Size::from_wh(placement.width, placement.height).ok_or_else(|| Error::FrameDecode {
-                path: img_path.clone(),
-                reason: format!("invalid image size {image_w}x{image_h}"),
-            })?;
+        // krilla rejects images with a zero dimension, so a loaded frame always fits with a
+        // positive size
+        let draw_size = Size::from_wh(placement.width, placement.height)
+            .expect("a loaded frame fits the page with a positive size");
 
         let mut page = out_pdf.start_page_with(page_settings);
         let mut surface = page.surface();
@@ -170,7 +169,7 @@ pub fn build_pdf(
     let bytes = out_pdf
         .finish()
         .map_err(|e| Error::PdfSerialize(Box::new(e)))?;
-    if is_cancelled() {
+    if is_cancelled(cancel) {
         return Ok(Outcome::Cancelled);
     }
 

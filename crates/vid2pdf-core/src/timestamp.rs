@@ -40,6 +40,62 @@ pub fn parse_timestamp(text: &str) -> Option<f64> {
     }
 }
 
+/// Format seconds as a timestamp that [`parse_timestamp`] accepts: `M:SS.mmm`, or `H:MM:SS.mmm`
+/// from one hour.
+///
+/// The time is rounded down to the millisecond, so the timestamp of a frame is never later than the
+/// frame itself; seeking to it then lands on that frame rather than the next. Negative and
+/// non-finite values format as zero.
+///
+/// # Examples
+/// ```
+/// use vid2pdf_core::{format_timestamp, parse_timestamp};
+///
+/// assert_eq!(format_timestamp(65.5), "1:05.500");
+/// assert_eq!(format_timestamp(3605.0), "1:00:05.000");
+/// assert_eq!(parse_timestamp(&format_timestamp(65.5)), Some(65.5));
+/// ```
+pub fn format_timestamp(seconds: f64) -> String {
+    // The small offset absorbs floating point error, e.g. 2.0 computed as 1.9999999999999998
+    let millis = if seconds.is_finite() && seconds > 0.0 {
+        (seconds * 1000.0 + 1e-6).floor() as u64
+    } else {
+        0
+    };
+
+    let (hours, minutes) = (millis / 3_600_000, (millis / 60_000) % 60);
+    let (seconds, millis) = ((millis / 1000) % 60, millis % 1000);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}.{millis:03}")
+    } else {
+        format!("{minutes}:{seconds:02}.{millis:03}")
+    }
+}
+
+/// Format a human readable time duration as `M:SS` or `H:MM:SS`.
+///
+/// The provided duration is rounded to the nearest second. Use [`format_timestamp`] for a time to
+/// pass back to ffmpeg or to [`parse_timestamp`], as it keeps milliseconds.
+///
+/// Negative and NaN values format as `0:00`.
+///
+/// # Examples
+/// ```
+/// use vid2pdf_core::format_duration;
+///
+/// assert_eq!(format_duration(65.4), "1:05");
+/// assert_eq!(format_duration(3605.0), "1:00:05");
+/// ```
+pub fn format_duration(seconds: f64) -> String {
+    let total = seconds.round() as u64;
+    let (hours, minutes, seconds) = (total / 3600, (total / 60) % 60, total % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
 /// Parse a non-empty run of ASCII digits.
 fn parse_whole(text: &str) -> Option<f64> {
     if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {

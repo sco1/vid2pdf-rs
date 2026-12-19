@@ -12,6 +12,9 @@
 //! shared cancel flag is set. Progress reporting is supported via a callback, allowing the caller
 //! to provide feedback to the user, such as a progress bar or spinner.
 //!
+//! The [`grab_frame`] helper extracts the single frame at a given timestamp, to assist with live
+//! preview functionality for a GUI section.
+//!
 //! On Windows, ffmpeg and ffprobe are started without a console window when the calling process
 //! has none.
 //!
@@ -40,9 +43,11 @@
 //! # Ok::<(), vid2pdf_core::Error>(())
 //! ```
 
+mod cancel;
 mod error;
 mod ffmpeg;
 mod pdf;
+mod preview;
 mod probe;
 mod process;
 mod size_check;
@@ -52,14 +57,18 @@ mod timestamp;
 pub use error::{Error, FfmpegOrigin, Result};
 pub use ffmpeg::{ExtractOptions, Extraction, FrameFormat, Frames, extract_frames, resolve_ffmpeg};
 pub use pdf::{Outcome, build_pdf, output_path};
+pub use preview::grab_frame;
 pub use probe::{VideoInfo, probe_video};
 pub use size_check::{MAX_FRAMES, MAX_SPAN_SECONDS, RequestSize, estimate_request};
-pub use timestamp::parse_timestamp;
+pub use timestamp::{format_duration, format_timestamp, parse_timestamp};
 
 /// Library version declared in `Cargo.toml`.
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
+
+#[cfg(test)]
+mod test_util;
 
 #[cfg(test)]
 #[path = "lib_tests.rs"]

@@ -37,7 +37,10 @@ pub enum Error {
     },
 
     /// ffmpeg exited unsuccessfully.
-    #[error("ffmpeg exited with {status}:\n{stderr}")]
+    ///
+    /// ffmpeg's error output is kept but not included in the message; see
+    /// [`Error::ffmpeg_stderr`].
+    #[error("ffmpeg exited with {status}")]
     FfmpegFailed {
         /// ffmpeg's exit status.
         status: ExitStatus,
@@ -48,8 +51,8 @@ pub enum Error {
     /// ffmpeg wrote no frames, e.g. because the start time is past the end of the video.
     ///
     /// Reported whether or not ffmpeg exited successfully, since ffmpeg may treat an empty output
-    /// as an error. ffmpeg's error output is kept but not included in the message, as it is often
-    /// verbose for this case.
+    /// as an error. ffmpeg's error output is kept but not included in the message; see
+    /// [`Error::ffmpeg_stderr`].
     #[error("ffmpeg did not extract any frames, please check the start and end times")]
     NoFramesExtracted {
         /// ffmpeg's error output, which may be empty.
@@ -131,8 +134,39 @@ impl fmt::Display for FfmpegOrigin {
 }
 
 impl Error {
+    /// ffmpeg's error output, if this error has any.
+    ///
+    /// Error messages never include ffmpeg's output, as it is often verbose. It is kept on
+    /// [`Error::FfmpegFailed`] and [`Error::NoFramesExtracted`] for callers to show separately,
+    /// e.g. as details below the message.
+    ///
+    /// Returns `None` for other errors, and when ffmpeg wrote nothing.
+    ///
+    /// # Examples
+    /// ```
+    /// use vid2pdf_core::Error;
+    ///
+    /// let err = Error::NoFramesExtracted { stderr: "Invalid data found".into() };
+    /// assert_eq!(err.ffmpeg_stderr(), Some("Invalid data found"));
+    /// assert!(!err.to_string().contains("Invalid data found"));
+    ///
+    /// assert_eq!(Error::FfmpegNotFound.ffmpeg_stderr(), None);
+    /// ```
+    pub fn ffmpeg_stderr(&self) -> Option<&str> {
+        match self {
+            Error::FfmpegFailed { stderr, .. } | Error::NoFramesExtracted { stderr } => {
+                Some(stderr.as_str()).filter(|s| !s.is_empty())
+            }
+            _ => None,
+        }
+    }
+
     /// Wrap an I/O error with a description of what was being done.
     pub(crate) fn io(context: &'static str) -> impl FnOnce(io::Error) -> Self {
         move |source| Error::Io { context, source }
     }
 }
+
+#[cfg(test)]
+#[path = "error_tests.rs"]
+mod tests;

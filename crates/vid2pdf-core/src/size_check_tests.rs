@@ -1,5 +1,8 @@
 use super::*;
 
+/// NTSC video's frame rate, about 29.97 fps.
+const NTSC_FPS: f64 = 30000.0 / 1001.0;
+
 fn probed(duration: Option<f64>, fps: Option<f64>) -> Option<VideoInfo> {
     Some(VideoInfo { duration, fps })
 }
@@ -26,12 +29,6 @@ fn short_clip_with_fps_proceeds() {
 }
 
 #[test]
-fn long_clip_with_fps_needs_confirmation() {
-    let request = request_size(None, None, probed(Some(180.0), Some(30.0)));
-    assert!(request.needs_confirmation());
-}
-
-#[test]
 fn frame_threshold_is_exclusive() {
     // 120 s at 30 fps is exactly 3600 frames
     let at_limit = request_size(None, Some("2:00"), probed(Some(600.0), Some(30.0)));
@@ -39,6 +36,19 @@ fn frame_threshold_is_exclusive() {
 
     let over_limit = request_size(None, Some("2:01"), probed(Some(600.0), Some(30.0)));
     assert!(over_limit.needs_confirmation());
+}
+
+#[test]
+fn frame_threshold_applies_to_the_rounded_estimate() {
+    // 120 s at these rates is about 3600.4 and 3600.6 frames
+    let rounds_to_limit = size(Some(120.0), Some(3600.4 / 120.0));
+    assert_eq!(rounds_to_limit.estimated_frames(), Some(MAX_FRAMES));
+    assert!(!rounds_to_limit.needs_confirmation());
+    assert!(rounds_to_limit.to_string().starts_with("~3600 frames"));
+
+    let rounds_over_limit = size(Some(120.0), Some(3600.6 / 120.0));
+    assert_eq!(rounds_over_limit.estimated_frames(), Some(MAX_FRAMES + 1));
+    assert!(rounds_over_limit.needs_confirmation());
 }
 
 #[test]
@@ -111,7 +121,7 @@ fn end_before_start_is_empty() {
 
 #[test]
 fn estimated_frames_rounds() {
-    let request = size(Some(180.0), Some(30000.0 / 1001.0));
+    let request = size(Some(180.0), Some(NTSC_FPS));
     assert_eq!(request.estimated_frames(), Some(5395));
 }
 
@@ -129,7 +139,7 @@ fn display_with_fps() {
 
 #[test]
 fn display_with_fractional_fps() {
-    let request = size(Some(180.0), Some(30000.0 / 1001.0));
+    let request = size(Some(180.0), Some(NTSC_FPS));
     assert_eq!(request.to_string(), "~5395 frames (3:00 at 29.97 fps)");
 }
 

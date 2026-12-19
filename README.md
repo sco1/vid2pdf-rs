@@ -1,5 +1,7 @@
 <p align="center" width="100%">
-<img width="200" src="https://raw.githubusercontent.com/sco1/vid2pdf-rs/refs/heads/main/assets/icon/app_icon.png">
+<picture>
+  <img width="200" src="assets/icon/app_icon.png" alt="vid2pdf logo">
+</picture>
 </p>
 <h1 align="center"> vid2pdf-rs </h1>
 
@@ -32,7 +34,7 @@ Installations from source using `cargo install` are built locally and are not af
 Install a tagged release from the GitHub repository:
 
 ```shell
-cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v1.0.0 vid2pdf-cli
+cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v1.1.0 vid2pdf-cli
 ```
 
 You can confirm proper installation via the `vid2pdf` CLI:
@@ -77,11 +79,13 @@ Options:
 Install a tagged release from the GitHub repository:
 
 ```shell
-cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v1.0.0 vid2pdf-gui
+cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v1.1.0 vid2pdf-gui
 ```
 
 <p align="center" width="100%">
-<img width="60%" src="https://raw.githubusercontent.com/sco1/vid2pdf-rs/refs/heads/main/doc/gui_screenshot.png">
+<picture>
+  <img width="60%" src="doc/gui_screenshot_split.png" alt="vid2pdf GUI">
+</picture>
 </p>
 
 ## Usage
@@ -120,3 +124,5 @@ The generated PDF is built as `<video name>.pdf`, located alongside the source v
 
 **NOTE:** Any existing PDF of the same name will be overwritten and cannot be recovered.
 
+## Third-Party Assets
+The GUI uses the [Monaspace](https://github.com/githubnext/monaspace) Neon font, Copyright (c) 2023 GitHub, licensed under the [SIL Open Font License 1.1](assets/fonts/OFL.txt).

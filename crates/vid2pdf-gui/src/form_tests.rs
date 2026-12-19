@@ -1,30 +1,6 @@
+use std::sync::mpsc::Sender;
+
 use super::*;
-
-#[test]
-fn blank_times_are_valid() {
-    assert_eq!(time_error("", ""), None);
-    assert_eq!(time_error("  ", "\t"), None);
-}
-
-#[test]
-fn supported_forms_are_valid() {
-    assert_eq!(time_error("1:05.5", "01:00:05"), None);
-    assert_eq!(time_error("65.5", ""), None);
-    assert_eq!(time_error("", "90"), None);
-}
-
-#[test]
-fn unsupported_forms_are_rejected() {
-    assert_eq!(time_error("500ms", ""), Some(TIME_FORMAT_ERROR));
-    assert_eq!(time_error("", "1:75"), Some(TIME_FORMAT_ERROR));
-}
-
-#[test]
-fn end_must_follow_start() {
-    assert_eq!(time_error("2:00", "1:00"), Some("End must be after Start"));
-    assert_eq!(time_error("1:00", "60"), Some("End must be after Start"));
-    assert_eq!(time_error("1:00", "1:00.5"), None);
-}
 
 #[test]
 fn options_trim_times_and_treat_blank_as_unset() {
@@ -44,19 +20,12 @@ fn options_trim_times_and_treat_blank_as_unset() {
     );
 }
 
-#[test]
-fn durations_format_as_clock_time() {
-    assert_eq!(format_duration(65.4), "1:05");
-    assert_eq!(format_duration(3605.0), "1:00:05");
-    assert_eq!(format_duration(0.0), "0:00");
-}
-
 /// A form with a source video whose probe is still running, and the sender that finishes it.
-fn form_probing() -> (ConversionForm, mpsc::Sender<Option<VideoInfo>>) {
-    let (sender, receiver) = mpsc::channel();
+fn form_probing() -> (ConversionForm, Sender<Option<VideoInfo>>) {
+    let (probe, sender) = Task::pending();
     let form = ConversionForm {
         source: Some("clip.mp4".into()),
-        probe: Some(receiver),
+        probe: Some(probe),
         ..Default::default()
     };
     (form, sender)
@@ -77,7 +46,7 @@ fn no_request_while_probing() {
 }
 
 #[test]
-fn probe_that_stops_without_result_leaves_video_unprobed() {
+fn probe_that_panics_leaves_video_unprobed() {
     let (mut form, sender) = form_probing();
     drop(sender);
     form.poll_probe();

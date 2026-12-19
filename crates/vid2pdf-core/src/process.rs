@@ -1,4 +1,14 @@
-use std::{ffi::OsStr, process::Command};
+use std::{
+    ffi::OsStr,
+    io,
+    path::Path,
+    process::{Command, ExitStatus},
+};
+
+use crate::error::{Error, Result};
+
+/// ffmpeg options for every run: no banner, log errors only, and never read stdin.
+pub(crate) const FFMPEG_QUIET_ARGS: [&str; 4] = ["-hide_banner", "-loglevel", "error", "-nostdin"];
 
 /// Build a [`Command`] for `program` that opens no console window when this process has none.
 ///
@@ -31,3 +41,46 @@ fn has_console() -> bool {
     // no console
     !unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() }.is_null()
 }
+
+/// Fail with [`Error::SourceNotFound`] unless `source` is an existing file.
+///
+/// Checked before ffmpeg is started, as ffmpeg's own error for a missing input is less clear.
+pub(crate) fn require_source(source: &Path) -> Result<()> {
+    if source.is_file() {
+        Ok(())
+    } else {
+        Err(Error::SourceNotFound(source.to_path_buf()))
+    }
+}
+
+/// Map a failure to start the ffmpeg at `ffmpeg_exe` to [`Error::FfmpegLaunch`].
+pub(crate) fn launch_error(ffmpeg_exe: &Path) -> impl FnOnce(io::Error) -> Error {
+    move |source| Error::FfmpegLaunch {
+        path: ffmpeg_exe.to_path_buf(),
+        source,
+    }
+}
+
+/// Check how an ffmpeg run that should have written output ended.
+///
+/// An empty output is reported as [`Error::NoFramesExtracted`] even if ffmpeg failed, since ffmpeg
+/// exits with an error. Otherwise an unsuccessful exit is [`Error::FfmpegFailed`].
+///
+/// `stderr` is kept with the error.
+pub(crate) fn check_ffmpeg_output(wrote_any: bool, status: ExitStatus, stderr: &str) -> Result<()> {
+    let stderr = || stderr.trim().to_owned();
+    if !wrote_any {
+        return Err(Error::NoFramesExtracted { stderr: stderr() });
+    }
+    if !status.success() {
+        return Err(Error::FfmpegFailed {
+            status,
+            stderr: stderr(),
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "process_tests.rs"]
+mod tests;
