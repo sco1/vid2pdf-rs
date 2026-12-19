@@ -1,0 +1,62 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "vid2pdf"
+dynamic = ["version"]
+description = "Convert a video file to a PDF image series"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    {name = "sco1", email = "sco1.git@gmail.com"}
+]
+classifiers = [
+    "Environment :: Console",
+    "Programming Language :: Rust",
+    "Topic :: Multimedia :: Video :: Conversion",
+]
+
+requires-python = ">=3.11"
+
+[project.urls]
+Homepage = "https://github.com/sco1/vid2pdf-rs"
+Documentation = "https://github.com/sco1/vid2pdf-rs/blob/main/README.md"
+Repository = "https://github.com/sco1/vid2pdf-rs"
+Issues = "https://github.com/sco1/vid2pdf-rs/issues"
+Changelog = "https://github.com/sco1/vid2pdf-rs/blob/main/CHANGELOG.md"
+
+[dependency-groups]
+dev = [
+    "maturin>=1.16,<2",
+    "cogapp~=3.6",
+    "isort~=9.0",
+    "pillow~=13.0",
+    "ruff~=0.17",
+    "ty~=1.5",
+]
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "crates/vid2pdf-cli/Cargo.toml"
+locked = true
+strip = true
+
+# Install only the dependency groups, without building the Rust CLI on every `uv sync`
+[tool.uv]
+package = false
+
+[tool.isort]
+case_sensitive = true
+known_first_party = "check-workflow,tests"
+no_lines_before = "LOCALFOLDER"
+order_by_type = false
+profile = "black"
+line_length = 100
+
+[tool.ty.rules]
+blanket-ignore-comment = "error"
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false
