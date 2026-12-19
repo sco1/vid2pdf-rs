@@ -1,7 +1,9 @@
+"""Render a synthetic parachute-descent clip with ffmpeg, for screenshots and manual testing."""
+
 import math
 import random
 import subprocess
-import sys
+from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter
 
@@ -151,8 +153,8 @@ def parachute_layer(sway_deg: float) -> Image.Image:
     return img.resize((lw // s, lh // s), Image.LANCZOS)
 
 
-def main() -> None:
-    out = sys.argv[1]
+def main(out: Path) -> int:
+    """Write the clip to `out` and return ffmpeg's exit code."""
     base_sky = sky()
     clouds = make_clouds()
     ground = ground_layer()
@@ -207,8 +209,4 @@ def main() -> None:
 
         ffmpeg.stdin.write(frame.tobytes())
     ffmpeg.stdin.close()
-    sys.exit(ffmpeg.wait())
-
-
-if __name__ == "__main__":
-    main()
+    return ffmpeg.wait()

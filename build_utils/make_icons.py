@@ -7,11 +7,6 @@ Reads `assets/icon/app_icon.png` and writes, alongside it:
 * `app_icon_256.png`: the runtime window icon, embedded by `crates/vid2pdf-gui/src/main.rs`
 
 The base icon must be a square PNG of at least 1024x1024 pixels, the largest macOS icon size.
-
-Usage, from the repository root:
-
-    python -m pip install -r build_utils/requirements.txt
-    python build_utils/make_icons.py
 """
 
 from pathlib import Path
@@ -74,7 +69,3 @@ def main() -> None:
     with Image.open(ICNS_OUT) as icns:
         written = sorted({(w * scale, h * scale) for w, h, scale in icns.info["sizes"]})
     print(f"Wrote {ICNS_OUT.name} with sizes {format_sizes(written)}")
-
-
-if __name__ == "__main__":
-    main()
