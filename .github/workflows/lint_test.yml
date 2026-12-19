@@ -113,6 +113,6 @@ jobs:
           PIP_DISABLE_PIP_VERSION_CHECK: "1"
         run: |
           python -m pip install cogapp
-          cog -rc README.md
+          cog -rc README.md PYPI_README.md
           git diff --check
-          git diff --exit-code -- README.md
+          git diff --exit-code -- README.md PYPI_README.md

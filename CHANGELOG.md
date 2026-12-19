@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html) (`<major>`.`<minor>`.`<patch>`)
 
+## `v2.0.0`
+
+This is a housekeeping release to transition PyPI publishing of vid2pdf to the Rust CLI implementation.
+
 ## `v1.1.0`
 
 ### Added
