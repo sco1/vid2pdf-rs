@@ -1,0 +1,238 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: pypi-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: "1.100.0"
+  TAG: ${{ github.event.release.tag_name }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Verify tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$TAG does not point to a commit on main"
+            exit 1
+          fi
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Check tag matches crate version
+        run: |
+          version=$(cargo metadata --no-deps --locked --format-version 1 \
+            | jq -r '.packages[] | select(.name == "vid2pdf-cli") | .version')
+          if [[ "$TAG" != "v$version" ]]; then
+            echo "::error::tag $TAG does not match crate version $version"
+            exit 1
+          fi
+
+  wheels:
+    name: Build wheel (${{ matrix.target }})
+    needs: verify
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux builds run in maturin's manylinux/musllinux containers, so the platform tags
+          # reflect the oldest C library the binary supports
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2_28"
+            smoke-test: true
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            manylinux: musllinux_1_2
+            smoke-test: false # The glibc runner cannot install a musllinux wheel
+
+          # Windows builds
+          # Static C runtime, so the executable runs without the Visual C++ Redistributable
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            rustflags: -C target-feature=+crt-static
+            smoke-test: true
+
+          # MacOS builds
+          - os: macos-26
+            target: aarch64-apple-darwin
+            smoke-test: true
+
+    env:
+      TARGET: ${{ matrix.target }}
+      RUSTFLAGS: ${{ matrix.rustflags }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build wheel
+        uses: PyO3/maturin-action@v1.51.0
+        with:
+          command: build
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
+          args: --release --out dist
+
+      - name: Set up Python
+        if: ${{ matrix.smoke-test }}
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Smoke test wheel
+        if: ${{ matrix.smoke-test }}
+        run: |
+          python -m venv .smoke
+          bin=".smoke/bin"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            bin=".smoke/Scripts"
+          fi
+
+          "$bin/python" -m pip install --no-index --find-links dist vid2pdf
+          reported=$("$bin/vid2pdf" --version)
+          if [[ "$reported" != "vid2pdf ${TAG#v}" ]]; then
+            echo "::error::installed CLI reports '$reported', expected 'vid2pdf ${TAG#v}'"
+            exit 1
+          fi
+
+      - name: Upload wheel
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: pypi-wheel-${{ matrix.target }}
+          path: dist/*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  sdist:
+    name: Build sdist
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build sdist
+        uses: PyO3/maturin-action@v1.51.0
+        with:
+          command: sdist
+          args: --out dist
+
+      - name: Upload sdist
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: pypi-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish to PyPI
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/vid2pdf
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: pypi-*
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        uses: pypa/gh-action-pypi-publish@v1.14.3
+        with:
+          print-hash: true
+
+  attest:
+    name: Attest build provenance
+    needs: [wheels, sdist]
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: pypi-*
+          path: dist
+          merge-multiple: true
+
+      - name: Attest
+        uses: actions/attest@v4.2.2
+        with:
+          subject-path: dist/*
+
+  upload:
+    name: Upload release assets
+    needs: [wheels, sdist, attest]
+    if: ${{ !cancelled() && needs.wheels.result == 'success' && needs.sdist.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.attest.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: pypi-*
+          path: dist
+          merge-multiple: true
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" dist/* --clobber
