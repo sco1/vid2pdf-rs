@@ -8,7 +8,11 @@ use crate::{
     job::{Job, JobRequest, JobResult, Progress},
     layout::centered_row,
     settings::Settings,
+    theme,
 };
+
+/// Vertical space between cards in the conversion panel, in points.
+const CARD_GAP: f32 = 8.0;
 
 /// Starting width of the panel holding the conversion form; the preview takes the rest.
 const CONVERSION_PANEL_WIDTH: f32 = 560.0;
@@ -107,8 +111,9 @@ pub struct App {
 }
 
 impl App {
-    /// Restore saved settings and locate ffmpeg.
+    /// Apply the theme, restore saved settings and locate ffmpeg.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::apply(&cc.egui_ctx);
         let settings = Settings::load(cc.storage);
         let ffmpeg = FfmpegStatus::resolve(&settings);
         Self {
@@ -283,43 +288,47 @@ impl eframe::App for App {
         self.poll_job();
         let ctx = ui.ctx().clone();
 
+        // Toggle between light/dark mode for debug builds
+        #[cfg(debug_assertions)]
+        theme::toggle_on_shortcut(&ctx);
+
         let idle = self.job.is_none();
         // Build the conversion panel first so the preview panel reflects the current form state
         egui::Panel::left("conversion")
             .resizable(true)
             .default_size(CONVERSION_PANEL_WIDTH)
             .size_range(CONVERSION_PANEL_WIDTH_RANGE)
+            .frame(theme::side_panel_frame(ui.style()))
             .show(ui, |ui| {
                 // Scroll when the window is too short for the form
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
                     .show(ui, |ui| {
-                        ui.add_enabled_ui(idle, |ui| self.ffmpeg_section(ui));
+                        theme::card(ui, |ui| {
+                            ui.add_enabled_ui(idle, |ui| self.ffmpeg_section(ui));
+                        });
+                        ui.add_space(CARD_GAP);
 
-                        ui.add_space(8.0);
-                        ui.separator();
-                        ui.add_space(8.0);
-
-                        let requested = ui
-                            .add_enabled_ui(idle, |ui| self.form.ui(ui, self.ffmpeg.path()))
-                            .inner;
+                        let requested = theme::card(ui, |ui| {
+                            ui.add_enabled_ui(idle, |ui| self.form.ui(ui, self.ffmpeg.path()))
+                                .inner
+                        })
+                        .inner;
                         if let Some(request) = requested {
                             self.request_conversion(request, &ctx);
                         }
+                        ui.add_space(CARD_GAP);
 
-                        ui.add_space(8.0);
-                        // Add a border around the status section so the space at the bottom has
-                        // meaning even if there's no output yet
-                        egui::Frame::group(ui.style()).show(ui, |ui| {
-                            let height = ui.available_height().max(MIN_STATUS_HEIGHT);
-                            ui.set_min_size(egui::vec2(ui.available_width(), height));
-                            self.status_section(ui);
-                        });
+                        // The status card fills the remaining height, so the space at the bottom
+                        // has meaning even if there's no output yet
+                        theme::filling_card(ui, MIN_STATUS_HEIGHT, |ui| self.status_section(ui));
                     });
             });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.add_enabled_ui(idle, |ui| self.form.preview_ui(ui, self.ffmpeg.path()));
+            theme::filling_card(ui, 0.0, |ui| {
+                ui.add_enabled_ui(idle, |ui| self.form.preview_ui(ui, self.ffmpeg.path()));
+            });
         });
 
         self.confirmation_dialog(&ctx);

@@ -8,7 +8,7 @@ use vid2pdf_core::{
 };
 
 use self::validate::{TIME_HELP, non_blank, time_error};
-use crate::{job::JobRequest, layout::centered_row, preview::Preview, task::Task};
+use crate::{job::JobRequest, layout::centered_row, preview::Preview, task::Task, theme};
 
 /// Video file extensions offered by the browse dialog.
 const VIDEO_EXTENSIONS: &[&str] = &[
@@ -132,7 +132,13 @@ impl ConversionForm {
         ui.add_space(8.0);
 
         let request = ffmpeg.and_then(|ffmpeg| self.request(ffmpeg));
-        let button = egui::Button::new(egui::RichText::new("Generate PDF").size(16.0))
+        let visuals = ui.visuals();
+        let label = egui::RichText::new("Generate PDF")
+            .size(16.0)
+            .strong()
+            .color(theme::primary_text(visuals));
+        let button = egui::Button::new(label)
+            .fill(theme::primary_fill(visuals))
             .min_size(GENERATE_BUTTON_SIZE);
         let clicked = ui
             .vertical_centered(|ui| ui.add_enabled(request.is_some(), button).clicked())
@@ -228,7 +234,7 @@ impl ConversionForm {
 
                     time_field(ui, &mut self.start, "Start of video");
                     time_field(ui, &mut self.end, "End of video");
-                    ui.label("?").on_hover_text(TIME_HELP);
+                    theme::info_icon(ui).on_hover_text(TIME_HELP);
                     ui.end_row();
                 });
         });
@@ -289,9 +295,11 @@ fn start_probe(ffmpeg: &Path, source: &Path, ctx: &egui::Context) -> Task<Option
 
 /// A time entry field, showing `hint` while it is blank.
 fn time_field(ui: &mut egui::Ui, text: &mut String, hint: &str) {
-    // Sized explicitly: a grid cell would otherwise cap the field at its column's previous width
-    let size = egui::vec2(TIME_FIELD_WIDTH, ui.spacing().interact_size.y);
-    ui.add_sized(size, egui::TextEdit::singleline(text).hint_text(hint));
+    let field = egui::TextEdit::singleline(text)
+        .hint_text(hint)
+        .desired_width(TIME_FIELD_WIDTH)
+        .min_size(egui::vec2(TIME_FIELD_WIDTH, 0.0));
+    ui.add(field);
 }
 
 /// Display name of a frame format.
