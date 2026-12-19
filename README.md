@@ -7,12 +7,13 @@
 
 <p align="center">
 <a href="https://github.com/sco1/vid2pdf-rs/releases"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/sco1/vid2pdf-rs"></a>
+<a href="https://pypi.org/project/vid2pdf/"><img alt="PyPI - Version" src="https://img.shields.io/pypi/v/vid2pdf"></a>
 <a href="https://github.com/sco1/vid2pdf-rs/blob/main/LICENSE"><img alt="GitHub License" src="https://img.shields.io/github/license/sco1/vid2pdf-rs?color=magenta"></a>
 </p>
 
 Helper utility for converting a video file into a PDF image series.
 
-A sibling of my `vid2pdf` [Python](https://github.com/sco1/vid2pdf) CLI and [Flutter](https://github.com/sco1/vid2pdf-flutter/) GUI implementations.
+Inspired by my `vid2pdf` [Python](https://github.com/sco1/vid2pdf) CLI and [Flutter](https://github.com/sco1/vid2pdf-flutter/) GUI implementations.
 
 ## Installation
 ### External Dependencies
@@ -25,16 +26,19 @@ OS-specific binaries for all supported platforms are [built in CI](https://githu
 #### macOS Gatekeeper
 The `vid2pdf` macOS builds are not signed with an Apple Developer ID or notarized, so Gatekeeper blocks them the first time they are opened after being downloaded with a web browser. See: ["Safely open apps on your Mac"](https://support.apple.com/en-us/102445) for options to allow their use.
 
-Installations from source using `cargo install` are built locally and are not affected.
+Installations from PyPI, or from source using `cargo install`, are not affected.
 
 ### Installing From Source
 `vid2pdf` requires a Rust 1.95+ toolchain with Cargo.
+
+### PyPI
+The `vid2pdf` CLI is available on [PyPI](https://pypi.org/project/vid2pdf/) as a native executable.
 
 #### CLI
 Install a tagged release from the GitHub repository:
 
 ```shell
-cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v1.1.0 vid2pdf-cli
+cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v2.0.0 vid2pdf-cli
 ```
 
 You can confirm proper installation via the `vid2pdf` CLI:
@@ -79,7 +83,7 @@ Options:
 Install a tagged release from the GitHub repository:
 
 ```shell
-cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v1.1.0 vid2pdf-gui
+cargo install --locked --git https://github.com/sco1/vid2pdf-rs --tag v2.0.0 vid2pdf-gui
 ```
 
 <p align="center" width="100%">
