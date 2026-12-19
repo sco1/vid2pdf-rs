@@ -1,5 +1,3 @@
-"""Render a synthetic parachute-descent clip with ffmpeg, for screenshots and manual testing."""
-
 import math
 import random
 import subprocess
@@ -22,18 +20,20 @@ GROUND_Y = H + FALL_SPEED * SECONDS - 300  # ground line in world space, visible
 rng = random.Random(7)
 
 
-def sky() -> Image.Image:
+def sky() -> Image.Image:  # noqa: D103
+    # A vertical gradient from `SKY_TOP` to `SKY_BOTTOM`
     img = Image.new("RGB", (W, H))
     d = ImageDraw.Draw(img)
     for y in range(H):
         t = y / (H - 1)
-        c = tuple(round(a + (b - a) * t) for a, b in zip(SKY_TOP, SKY_BOTTOM))
+        c = tuple(round(a + (b - a) * t) for a, b in zip(SKY_TOP, SKY_BOTTOM, strict=True))
         d.line([(0, y), (W, y)], fill=c)
+
     return img
 
 
-def cloud_sprite(w: int, h: int) -> Image.Image:
-    """A fluffy cloud: overlapping white puffs, softened."""
+def cloud_sprite(w: int, h: int) -> Image.Image:  # noqa: D103
+    # A fluffy cloud: overlapping white puffs, softened
     pad = 40
     img = Image.new("RGBA", (w + 2 * pad, h + 2 * pad), (255, 255, 255, 0))
     d = ImageDraw.Draw(img)
@@ -42,17 +42,20 @@ def cloud_sprite(w: int, h: int) -> Image.Image:
         cx = pad + rng.uniform(r, w - r)
         cy = pad + h * 0.62 - rng.uniform(0, h * 0.35)
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 215))
-    # Base: a row of smaller puffs along the bottom, so the outline stays round
+
+    # A row of smaller puffs along the bottom, so the outline stays round
     n = 6
     for i in range(n):
         r = h * rng.uniform(0.18, 0.24)
         cx = pad + w * (0.12 + 0.76 * i / (n - 1))
         cy = pad + h * 0.72
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255, 215))
+
     return img.filter(ImageFilter.GaussianBlur(7))
 
 
-def make_clouds():
+def make_clouds():  # noqa: D103
+    # Clouds scattered over the descent, each with its own drift and parallax depth
     clouds = []
     world_span = H + FALL_SPEED * SECONDS
     for _ in range(16):
@@ -67,14 +70,16 @@ def make_clouds():
                 "depth": rng.uniform(0.6, 1.3),  # parallax
             }
         )
+
     return clouds
 
 
-def ground_layer() -> Image.Image:
-    """Rolling field with a band of round trees, drawn once in its own coordinates."""
+def ground_layer() -> Image.Image:  # noqa: D103
+    # Rolling field with a band of round trees, drawn once
     gh = 420
     img = Image.new("RGBA", (W, gh), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
+
     # Distant tree line
     x = -20
     while x < W + 40:
@@ -82,15 +87,17 @@ def ground_layer() -> Image.Image:
         d.ellipse([x - r, 40 - r + rng.randint(-6, 6), x + r, 40 + r], fill=(86, 128, 72, 255))
         x += rng.randint(16, 28)
     d.rectangle([0, 40, W, gh], fill=(108, 152, 82, 255))
+
     # Field bands
     for i, c in enumerate([(122, 168, 92), (114, 160, 86), (128, 174, 98)]):
         y0 = 70 + i * 70
         d.rectangle([0, y0, W, y0 + 70], fill=c + (255,))
+
     return img
 
 
-def parachute_layer(sway_deg: float) -> Image.Image:
-    """Canopy, lines and jumper, pivoting about the canopy."""
+def parachute_layer(sway_deg: float) -> Image.Image:  # noqa: D103
+    # Canopy, lines and jumper, pivoting about the canopy
     s = SS
     lw, lh = 360 * s, 300 * s
     img = Image.new("RGBA", (lw, lh), (0, 0, 0, 0))
@@ -107,6 +114,7 @@ def parachute_layer(sway_deg: float) -> Image.Image:
     for i in range(n):
         a0 = 180 + i * 180 / n
         d.pieslice(box, a0, a0 + 180 / n, fill=colors[i % len(colors)])
+
     # Scalloped rim
     cells = 12
     for i in range(cells):
@@ -149,12 +157,12 @@ def parachute_layer(sway_deg: float) -> Image.Image:
         width=7 * s,
     )
 
-    img = img.rotate(sway_deg, resample=Image.BICUBIC, center=(cx, rim))
-    return img.resize((lw // s, lh // s), Image.LANCZOS)
+    img = img.rotate(sway_deg, resample=Image.Resampling.BICUBIC, center=(cx, rim))
+    return img.resize((lw // s, lh // s), Image.Resampling.LANCZOS)
 
 
 def main(out: Path) -> int:
-    """Write the clip to `out` and return ffmpeg's exit code."""
+    """Call ffmpeg to generate a parachute mock video & to `out`, returning ffmpeg's exit code."""
     base_sky = sky()
     clouds = make_clouds()
     ground = ground_layer()
@@ -187,6 +195,8 @@ def main(out: Path) -> int:
         ],
         stdin=subprocess.PIPE,
     )
+    assert ffmpeg.stdin is not None  # Set by stdin=PIPE
+
     for f in range(FPS * SECONDS):
         t = f / FPS
         cam = FALL_SPEED * t  # world y at the top of the frame
@@ -209,4 +219,5 @@ def main(out: Path) -> int:
 
         ffmpeg.stdin.write(frame.tobytes())
     ffmpeg.stdin.close()
+
     return ffmpeg.wait()

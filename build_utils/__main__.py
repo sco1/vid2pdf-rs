@@ -1,34 +1,26 @@
-"""Command-line entry point for the development helpers.
-
-Usage, from the repository root:
-
-    python -m pip install --group dev
-    python -m build_utils --help
-"""
-
 import argparse
 from pathlib import Path
 
 from build_utils import join_screenshots, make_dummy_video, make_icons
 
 
-def run_icons(args: argparse.Namespace) -> int:
+def run_icons(args: argparse.Namespace) -> int:  # noqa: D103
     make_icons.main()
     return 0
 
 
-def run_dummy_video(args: argparse.Namespace) -> int:
+def run_dummy_video(args: argparse.Namespace) -> int:  # noqa: D103
     return make_dummy_video.main(args.out)
 
 
-def run_join_screenshots(args: argparse.Namespace) -> int:
+def run_join_screenshots(args: argparse.Namespace) -> int:  # noqa: D103
     join_screenshots.main(args.light, args.dark, args.out)
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
+def main() -> int:  # noqa: D103
     parser = argparse.ArgumentParser(
-        prog="python -m build_utils", description="vid2pdf-rs development helpers."
+        prog="python -m build_utils", description="vid2pdf-rs dev helpers."
     )
     commands = parser.add_subparsers(title="commands", required=True, metavar="COMMAND")
 
@@ -54,11 +46,7 @@ def build_parser() -> argparse.ArgumentParser:
     join.add_argument("out", type=Path, help="Output image path")
     join.set_defaults(func=run_join_screenshots)
 
-    return parser
-
-
-def main() -> int:
-    args = build_parser().parse_args()
+    args = parser.parse_args()
     return args.func(args)
 
 

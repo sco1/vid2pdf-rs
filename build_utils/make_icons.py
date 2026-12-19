@@ -1,14 +1,3 @@
-"""Regenerate the derived application icons from the base icon.
-
-Reads `assets/icon/app_icon.png` and writes, alongside it:
-
-* `app_icon.ico`: the Windows executable icon, embedded by `crates/vid2pdf-gui/build.rs`
-* `app_icon.icns`: the macOS application bundle icon
-* `app_icon_256.png`: the runtime window icon, embedded by `crates/vid2pdf-gui/src/main.rs`
-
-The base icon must be a square PNG of at least 1024x1024 pixels, the largest macOS icon size.
-"""
-
 from pathlib import Path
 
 from PIL import Image
@@ -21,6 +10,7 @@ WINDOW_ICON_OUT = ICON_DIR / "app_icon_256.png"
 
 # Sizes Windows requests for Explorer, the taskbar and title bars at common display scalings.
 ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
+
 # Pixel sizes of the entries Pillow writes to an ICNS file: 16 to 512 points at 1x and 2x.
 ICNS_SIZES = (32, 64, 128, 256, 512, 1024)
 WINDOW_ICON_SIZE = 256
@@ -38,6 +28,17 @@ def format_sizes(sizes: list[tuple[int, int]]) -> str:
 
 
 def main() -> None:
+    """
+    Regenerate the derived application icons from the base icon.
+
+    Reads `assets/icon/app_icon.png` and writes, alongside it:
+
+    * `app_icon.ico`: the Windows executable icon, embedded by `crates/vid2pdf-gui/build.rs`
+    * `app_icon.icns`: the macOS application bundle icon
+    * `app_icon_256.png`: the runtime window icon, embedded by `crates/vid2pdf-gui/src/main.rs`
+
+    The base icon must be a square PNG of at least 1024x1024 pixels, the largest macOS icon size.
+    """
     with Image.open(SOURCE) as src:
         base = src.convert("RGBA")
 
